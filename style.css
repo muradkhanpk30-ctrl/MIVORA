@@ -1,0 +1,257 @@
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  --green: #16a879;
+  --green-dark: #087b59;
+  --bg: #f2f7f5;
+  --card: #ffffff;
+  --text: #172b25;
+  --muted: #82918b;
+  --border: #e4ece8;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  padding-bottom: 90px;
+}
+
+header {
+  background: linear-gradient(135deg, #087b59, #20bd8b);
+  color: white;
+  padding: 28px 20px 32px;
+  border-radius: 0 0 28px 28px;
+  box-shadow: 0 8px 25px #087b5925;
+}
+
+header h2 {
+  font-size: 26px;
+  letter-spacing: 1px;
+}
+
+header p {
+  margin-top: 7px;
+  font-size: 13px;
+  opacity: .85;
+}
+
+main {
+  padding: 20px 16px;
+  max-width: 650px;
+  margin: auto;
+}
+
+section {
+  animation: appear .25s ease;
+}
+
+@keyframes appear {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+section h2 {
+  font-size: 23px;
+  margin: 8px 0 15px;
+}
+
+section p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+input:not([type="checkbox"]):not([type="file"]),
+textarea {
+  width: 100%;
+  padding: 15px;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 15px;
+  outline: none;
+}
+
+input:focus, textarea:focus {
+  border-color: var(--green);
+}
+
+textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+button {
+  border: none;
+  border-radius: 13px;
+  padding: 13px 18px;
+  margin: 5px 3px;
+  background: var(--green);
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: .2s;
+}
+
+button:active {
+  transform: scale(.97);
+}
+
+#chatList,
+#contactsList,
+#statusList,
+#callHistory {
+  margin-top: 16px;
+}
+
+.chat-item,
+.contact-item,
+.status-item,
+.call-item,
+.detail-card {
+  background: var(--card);
+  padding: 17px;
+  margin: 11px 0;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 4px 15px #163d2a08;
+}
+
+.detail-card {
+  cursor: pointer;
+}
+
+.detail-card h3 {
+  font-size: 16px;
+  margin-bottom: 7px;
+}
+
+#profileAvatar {
+  display: inline-flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  background: #d8f5e9;
+  color: var(--green-dark);
+  border-radius: 50%;
+  font-size: 21px;
+  font-weight: bold;
+  margin-top: 8px;
+}
+
+#messages {
+  background: #eaf3ef;
+  border-radius: 18px;
+  padding: 15px;
+  min-height: 220px;
+  margin: 15px 0;
+}
+
+.message {
+  padding: 12px 15px;
+  margin: 9px 0;
+  border-radius: 16px;
+  max-width: 85%;
+  background: white;
+  box-shadow: 0 2px 7px #00000008;
+}
+
+.message-box {
+  display: flex;
+  gap: 8px;
+}
+
+.message-box input {
+  flex: 1;
+}
+
+#bottomNav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  padding: 10px 3px calc(10px + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -5px 20px #00000008;
+  z-index: 100;
+}
+
+#bottomNav button {
+  flex: 1;
+  padding: 12px 2px;
+  margin: 0 2px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  border-radius: 12px;
+}
+
+#bottomNav button.active {
+  background: #e1f7ed;
+  color: var(--green-dark);
+  font-weight: bold;
+}
+
+#themeToggle {
+  accent-color: var(--green);
+  width: 19px;
+  height: 19px;
+  vertical-align: middle;
+}
+
+body.light-theme {
+  --bg: #f2f7f5;
+  --card: #ffffff;
+  --text: #172b25;
+  --muted: #82918b;
+  --border: #e4ece8;
+}
+
+body:not(.light-theme) {
+  --bg: #101b18;
+  --card: #1c2b26;
+  --text: #edf7f2;
+  --muted: #a4b5ad;
+  --border: #30433b;
+}
+
+body:not(.light-theme) #messages {
+  background: #172720;
+}
+
+body:not(.light-theme) .message {
+  background: #263a31;
+}
+
+body:not(.light-theme) #bottomNav button.active {
+  background: #234a3b;
+  color: #65e2ae;
+}
+
+body:not(.light-theme) #profileAvatar {
+  background: #234a3b;
+  color: #65e2ae;
+}
+
+#backupText,
+#restoreText {
+  display: block;
+}
