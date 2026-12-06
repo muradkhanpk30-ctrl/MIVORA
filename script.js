@@ -1,13 +1,8 @@
 
 /* =========================================
-   MIVORA - FIREBASE GOOGLE LOGIN
-   Complete App Version 3.0
+   MIVORA VERSION 5.0
+   Firebase Login + Profile + MIVORA ID
 ========================================= */
-
-const STORAGE_KEY = "mivora_data_v1";
-const SESSION_KEY = "mivora_demo_session_v1";
-
-/* FIREBASE CONFIG */
 
 const firebaseConfig = {
   apiKey: "AIzaSyAZszubi0Z4Y8BIpihxTWEbNjJ9q2DyfCI",
@@ -20,1071 +15,858 @@ const firebaseConfig = {
   measurementId: "G-MPS8VLT1HF"
 };
 
-let firebaseAuth = null;
-let firebaseReady = false;
-
-try {
-  if (typeof firebase !== "undefined") {
-    if (!firebase.apps.length) {
-      firebase.initializeApp(firebaseConfig);
-    }
-
-    firebaseAuth = firebase.auth();
-    firebaseReady = true;
-  }
-} catch (error) {
-  console.error("Firebase initialization error:", error);
+if (!firebase.apps.length) {
+  firebase.initializeApp(firebaseConfig);
 }
 
-/* DEFAULT DATA */
+const auth = firebase.auth();
+const db = firebase.database();
+
+const STORAGE_KEY = "mivora_data_v5";
 
 const defaultData = {
   contacts: [],
   statuses: [],
   messages: {},
-  profile: {
-    name: "MIVORA User",
-    phone: "",
-    id: "",
-    photo: ""
-  },
-  theme: "dark",
-  callHistory: []
+  calls: [],
+  theme: "dark"
 };
 
-function cloneDefault() {
-  return JSON.parse(JSON.stringify(defaultData));
+let savedData;
+
+try {
+  savedData = {
+    ...defaultData,
+    ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")
+  };
+} catch {
+  savedData = { ...defaultData };
 }
 
-function loadData() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return cloneDefault();
+let currentUser = null;
+let currentProfile = null;
+let activeContact = null;
 
-    const data = JSON.parse(raw);
-
-    return {
-      ...defaultData,
-      ...data,
-      contacts: Array.isArray(data.contacts) ? data.contacts : [],
-      statuses: Array.isArray(data.statuses) ? data.statuses : [],
-      messages: data.messages || {},
-      profile: {
-        ...defaultData.profile,
-        ...(data.profile || {})
-      },
-      callHistory: Array.isArray(data.callHistory)
-        ? data.callHistory : []
-    };
-  } catch (error) {
-    return cloneDefault();
-  }
-}
-
-let savedData = loadData();
-let activeContactId = null;
-
-function saveData() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(savedData));
-  } catch (error) {
-    alert("Storage full. Please create a backup.");
-  }
-}
-
-function getElement(id) {
+function el(id) {
   return document.getElementById(id);
 }
 
-function on(id, event, callback) {
-  const element = getElement(id);
-  if (element) element.addEventListener(event, callback);
+function saveData() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(savedData));
 }
 
 function setText(id, value) {
-  const element = getElement(id);
-  if (element) element.textContent = value;
+  const item = el(id);
+  if (item) item.textContent = value;
 }
 
-function message(text) {
-  alert(text);
+function notify(message) {
+  alert(message);
 }
 
-function formatTime(value) {
-  const date = new Date(value);
-  return isNaN(date.getTime()) ? "" : date.toLocaleString();
-}
+/* =========================
+   GOOGLE LOGIN
+========================= */
 
-/* PROFILE ID */
-
-if (!savedData.profile.id) {
-  savedData.profile.id =
-    "MIVORA" + Math.floor(100000 + Math.random() * 900000);
-  saveData();
-}
-
-/* STYLE */
-
-const style = document.createElement("style");
-
-style.textContent = `
-.chat-item,.contact-item {
-  display:flex;
-  align-items:center;
-  gap:12px;
-  padding:14px;
-  margin:10px 0;
-  border-radius:16px;
-  background:var(--card);
-  color:var(--text);
-  border:1px solid var(--border);
-  width:100%;
-  text-align:left;
-}
-.chat-item { min-height:72px; }
-.mivora-avatar {
-  width:46px;
-  height:46px;
-  min-width:46px;
-  border-radius:50%;
-  background:linear-gradient(135deg,#087b59,#27c58e);
-  color:white;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  font-weight:bold;
-  overflow:hidden;
-}
-.mivora-avatar img {
-  width:100%;
-  height:100%;
-  object-fit:cover;
-}
-.mivora-chat-info,.contact-info {
-  flex:1;
-  min-width:0;
-}
-.mivora-chat-name {
-  font-weight:bold;
-  margin-bottom:5px;
-}
-.mivora-last-message,.contact-info p {
-  font-size:12px;
-  color:var(--muted);
-  overflow:hidden;
-  text-overflow:ellipsis;
-}
-.mivora-message {
-  max-width:82%;
-  width:fit-content;
-  padding:12px;
-  margin:8px 0;
-  border-radius:15px;
-  background:var(--card);
-  overflow-wrap:anywhere;
-}
-.mivora-message.mine {
-  margin-left:auto;
-  background:#087b59;
-  color:white;
-}
-.mivora-message small {
-  display:block;
-  font-size:10px;
-  margin-top:5px;
-}
-#messages {
-  display:flex;
-  flex-direction:column;
-  max-height:55vh;
-  overflow-y:auto;
-}
-.status-item,#callHistory p {
-  background:var(--card);
-  padding:14px;
-  border-radius:12px;
-  margin:10px 0;
-}
-#profileSetting { position:relative; }
-#profileAvatar {
-  position:absolute;
-  right:18px;
-  top:18px;
-}
-#profileAvatar img {
-  width:45px;
-  height:45px;
-  border-radius:50%;
-  object-fit:cover;
-}
-.mivora-profile-photo {
-  width:100px;
-  height:100px;
-  border-radius:50%;
-  object-fit:cover;
-  margin:12px auto;
-  display:block;
-}
-.mivora-profile-id {
-  padding:12px;
-  background:var(--bg);
-  border-radius:12px;
-  overflow-wrap:anywhere;
-}
-#loginScreen {
-  max-width:480px;
-  margin:25px auto;
-}
-#loginScreen .detail-card {
-  padding:24px 18px;
-  text-align:center;
-}
-#loginScreen button {
-  width:100%;
-  min-height:48px;
-  margin:8px 0;
-}
-#googleLoginButton {
-  background:white;
-  color:#26332d;
-}
-#phoneLoginButton {
-  background:linear-gradient(135deg,#087b59,#20bd8b);
-  color:white;
-}
-#phoneLoginBox {
-  padding-top:15px;
-  margin-top:15px;
-  border-top:1px solid var(--border);
-}
-#otpBox {
-  padding:12px;
-  margin-top:12px;
-}
-`;
-
-document.head.appendChild(style);
-
-/* AVATAR */
-
-function makeAvatar(name, photo) {
-  const avatar = document.createElement("div");
-  avatar.className = "mivora-avatar";
-
-  if (photo) {
-    const img = document.createElement("img");
-    img.src = photo;
-    img.alt = "Profile";
-    avatar.appendChild(img);
-  } else {
-    avatar.textContent =
-      (name || "M").trim().charAt(0).toUpperCase();
-  }
-
-  return avatar;
-}
-
-/* NAVIGATION */
-
-function showScreen(screenId) {
-  document.querySelectorAll("#appScreen section").forEach(section => {
-    section.classList.add("hidden");
-    section.hidden = true;
-  });
-
-  const target = getElement(screenId);
-
-  if (target) {
-    target.classList.remove("hidden");
-    target.hidden = false;
-  }
-
-  const tabs = {
-    homeScreen: "chats",
-    contactsScreen: "contacts",
-    statusScreen: "status",
-    callsScreen: "calls",
-    settingsScreen: "settings"
-  };
-
-  document.querySelectorAll("#bottomNav button").forEach(button => {
-    button.classList.toggle(
-      "active",
-      button.dataset.tab === tabs[screenId]
-    );
-  });
-
-  if (screenId === "homeScreen") renderChats();
-  if (screenId === "contactsScreen") renderContacts();
-  if (screenId === "statusScreen") renderStatuses();
-  if (screenId === "callsScreen") renderCallHistory();
-  if (screenId === "settingsScreen") renderProfile();
-}
-
-/* LOGIN */
-
-const loginScreen = getElement("loginScreen");
-const appScreen = getElement("appScreen");
-const bottomNav = getElement("bottomNav");
-
-function showApp() {
-  if (loginScreen) loginScreen.hidden = true;
-  if (appScreen) appScreen.hidden = false;
-  if (bottomNav) bottomNav.hidden = false;
-
-  showScreen("homeScreen");
-  renderProfile();
-}
-
-function showLogin() {
-  if (loginScreen) loginScreen.hidden = false;
-  if (appScreen) appScreen.hidden = true;
-  if (bottomNav) bottomNav.hidden = true;
-}
-
-function enterMivora(method) {
-  localStorage.setItem(SESSION_KEY, method);
-  showApp();
-  setText("loginMessage", "Welcome to MIVORA!");
-}
-
-/* REAL GOOGLE LOGIN */
-
-on("googleLoginButton", "click", async () => {
-  if (!firebaseReady || !firebaseAuth) {
-    setText("loginMessage", "Firebase could not start. Check internet and reload.");
-    return;
-  }
-
-  const button = getElement("googleLoginButton");
-  if (button) button.disabled = true;
-
-  setText("loginMessage", "Connecting to Google...");
-
+async function googleLogin() {
   try {
+    setText("loginMessage", "Connecting to Google...");
+
     const provider = new firebase.auth.GoogleAuthProvider();
 
-    const result = await firebaseAuth.signInWithPopup(provider);
-    const user = result.user;
-
-    if (!user) {
-      throw new Error("Google user not found.");
-    }
-
-    savedData.profile.name = user.displayName || "MIVORA User";
-    savedData.profile.photo = user.photoURL || "";
-    savedData.profile.firebaseUid = user.uid;
-
-    saveData();
-
-    localStorage.removeItem(SESSION_KEY);
-
-    showApp();
-    setText("loginMessage", "Google login successful!");
+    await auth.signInWithPopup(provider);
 
   } catch (error) {
-    console.error("Google login error:", error);
+    console.error(error);
 
-    let errorText = "Google login failed: " + error.message;
-
-    if (error.code === "auth/popup-blocked" ||
-        error.code === "auth/popup-closed-by-user") {
-      errorText = "Google popup was blocked or closed. Try opening MIVORA in Chrome.";
+    if (
+      error.code === "auth/popup-blocked" ||
+      error.code === "auth/popup-closed-by-user"
+    ) {
+      try {
+        await auth.signInWithRedirect(
+          new firebase.auth.GoogleAuthProvider()
+        );
+      } catch (e) {
+        setText("loginMessage", e.message);
+      }
+    } else {
+      setText("loginMessage", error.message);
     }
-
-    if (error.code === "auth/unauthorized-domain") {
-      errorText = "This domain is not authorized in Firebase.";
-    }
-
-    if (error.code === "auth/operation-not-allowed") {
-      errorText = "Google provider is not enabled in Firebase.";
-    }
-
-    setText("loginMessage", errorText);
-
-  } finally {
-    if (button) button.disabled = false;
   }
-});
+}
 
-/* DEMO PHONE LOGIN */
+/* =========================
+   FIREBASE PROFILE
+========================= */
 
-on("phoneLoginButton", "click", () => {
-  const box = getElement("phoneLoginBox");
-  if (box) box.hidden = !box.hidden;
-});
+async function createProfile(user) {
+  const ref = db.ref("users/" + user.uid);
+  const snapshot = await ref.once("value");
 
-on("sendDemoOtpButton", "click", () => {
-  const phone = getElement("demoPhone")?.value.trim() || "";
+  const old = snapshot.val() || {};
 
-  if (!phone) {
-    setText("loginMessage", "Enter a demo phone number first.");
-    return;
-  }
+  const profile = {
+    name: (
+      old.name ||
+      user.displayName ||
+      "MIVORA User"
+    ).substring(0, 40),
 
-  const otpBox = getElement("otpBox");
-  if (otpBox) otpBox.hidden = false;
+    mivoraId:
+      old.mivoraId ||
+      ("MV" + user.uid.replace(/[^a-zA-Z0-9]/g, "")
+        .substring(0, 12).toUpperCase())
+  };
 
-  setText("loginMessage", "Demo OTP ready. No SMS was sent.");
-});
+  await ref.set(profile);
 
-on("verifyDemoOtpButton", "click", () => {
-  const otp = getElement("demoOtp")?.value.trim() || "";
+  currentProfile = profile;
+}
 
-  if (otp !== "123456") {
-    setText("loginMessage", "Incorrect OTP. Use 123456.");
-    return;
-  }
+function updateProfileDisplay() {
+  if (!currentProfile) return;
 
-  enterMivora("phone_demo");
-});
-
-/* BOTTOM NAVIGATION */
-
-document.querySelectorAll("#bottomNav button").forEach(button => {
-  button.addEventListener("click", () => {
-    const screens = {
-      chats: "homeScreen",
-      contacts: "contactsScreen",
-      status: "statusScreen",
-      calls: "callsScreen",
-      settings: "settingsScreen"
-    };
-
-    if (screens[button.dataset.tab]) {
-      showScreen(screens[button.dataset.tab]);
-    }
-  });
-});
-
-/* CHATS */
-
-function renderChats() {
-  const list = getElement("chatList");
-  if (!list) return;
-
-  list.innerHTML = "";
-
-  const search =
-    (getElement("chatSearch")?.value || "").toLowerCase();
-
-  const contacts = savedData.contacts.filter(contact =>
-    String(contact.name).toLowerCase().includes(search)
+  setText("profileDisplayName", currentProfile.name);
+  setText(
+    "profileDisplayPhone",
+    "MIVORA ID: " + currentProfile.mivoraId
   );
 
-  if (!contacts.length) {
-    list.textContent = "No chats yet. Add a contact to get started.";
-    return;
+  const avatar = el("profileAvatar");
+
+  if (avatar) {
+    avatar.textContent =
+      currentProfile.name.charAt(0).toUpperCase();
   }
-
-  contacts.forEach(contact => {
-    const button = document.createElement("button");
-    button.className = "chat-item";
-
-    const avatar = makeAvatar(contact.name);
-
-    const info = document.createElement("div");
-    info.className = "mivora-chat-info";
-
-    const name = document.createElement("div");
-    name.className = "mivora-chat-name";
-    name.textContent = contact.name;
-
-    const messages = savedData.messages[contact.id] || [];
-    const last = messages[messages.length - 1];
-
-    const preview = document.createElement("div");
-    preview.className = "mivora-last-message";
-    preview.textContent = last ? last.text : "Start a conversation";
-
-    info.append(name, preview);
-    button.append(avatar, info);
-
-    button.addEventListener("click", () => openChat(contact.id));
-    list.appendChild(button);
-  });
 }
 
-function openChat(id) {
-  const contact = savedData.contacts.find(item => item.id === id);
-  if (!contact) return;
+async function handleLogin(user) {
+  try {
+    currentUser = user;
 
-  activeContactId = id;
-  setText("chatTitle", contact.name);
+    await createProfile(user);
 
-  const input = getElement("messageInput");
-  if (input) input.value = "";
+    el("loginScreen").hidden = true;
+    el("appScreen").hidden = false;
+    el("bottomNav").hidden = false;
 
-  renderMessages();
-  showScreen("chatScreen");
-}
+    updateProfileDisplay();
+    applyTheme();
+    showScreen("homeScreen");
 
-function renderMessages() {
-  const area = getElement("messages");
-  if (!area || !activeContactId) return;
-
-  area.innerHTML = "";
-  const messages = savedData.messages[activeContactId] || [];
-
-  if (!messages.length) {
-    area.textContent = "No messages yet.";
-    return;
+  } catch (error) {
+    console.error(error);
+    setText("loginMessage", "Profile error: " + error.message);
   }
-
-  messages.forEach(item => {
-    const bubble = document.createElement("div");
-    bubble.className =
-      "mivora-message " + (item.sender === "me" ? "mine" : "theirs");
-
-    const content = document.createElement("div");
-    content.textContent = item.text;
-
-    const time = document.createElement("small");
-    time.textContent = new Date(item.time).toLocaleTimeString();
-
-    bubble.append(content, time);
-    area.appendChild(bubble);
-  });
-
-  area.scrollTop = area.scrollHeight;
 }
 
-function sendMessage() {
-  const input = getElement("messageInput");
-  const text = input?.value.trim() || "";
+auth.onAuthStateChanged(user => {
+  if (user) {
+    handleLogin(user);
+  } else {
+    currentUser = null;
+    currentProfile = null;
 
-  if (!text || !activeContactId) return;
-
-  if (!savedData.messages[activeContactId]) {
-    savedData.messages[activeContactId] = [];
+    el("loginScreen").hidden = false;
+    el("appScreen").hidden = true;
+    el("bottomNav").hidden = true;
   }
-
-  savedData.messages[activeContactId].push({
-    text,
-    sender: "me",
-    time: Date.now()
-  });
-
-  input.value = "";
-  saveData();
-  renderMessages();
-  renderChats();
-}
-
-on("sendMessageButton", "click", sendMessage);
-
-on("messageInput", "keydown", event => {
-  if (event.key === "Enter") sendMessage();
 });
 
-on("backFromChat", "click", () => showScreen("homeScreen"));
-on("chatSearch", "input", renderChats);
+/* =========================
+   NAVIGATION
+========================= */
 
-/* CONTACTS */
+function showScreen(id) {
+  const screens = [
+    "homeScreen",
+    "contactsScreen",
+    "addContactScreen",
+    "statusScreen",
+    "chatScreen",
+    "callsScreen",
+    "callDetailsScreen",
+    "settingsScreen",
+    "settingsDetailScreen",
+    "backupScreen"
+  ];
+
+  screens.forEach(screenId => {
+    const screen = el(screenId);
+
+    if (screen) {
+      screen.classList.toggle("hidden", screenId !== id);
+    }
+  });
+
+  const mainTabs = [
+    "homeScreen",
+    "contactsScreen",
+    "statusScreen",
+    "callsScreen",
+    "settingsScreen"
+  ];
+
+  el("bottomNav").hidden = !mainTabs.includes(id);
+
+  if (id === "homeScreen") renderChats();
+  if (id === "contactsScreen") renderContacts();
+  if (id === "statusScreen") renderStatuses();
+  if (id === "callsScreen") renderCalls();
+}
+
+window.showScreen = showScreen;
+
+/* =========================
+   ADD CONTACT - FIXED FORM
+========================= */
+
+function prepareAddContact() {
+  const nameInput = el("newContactName");
+  const phoneInput = el("newContactPhone");
+
+  // Hide old fields
+  if (nameInput) nameInput.hidden = true;
+  if (phoneInput) phoneInput.hidden = true;
+
+  // Hide their labels/text
+  const heading = el("addContactScreen").querySelector("h2");
+
+  let oldInfo = el("oldContactInfo");
+
+  if (!oldInfo) {
+    oldInfo = document.createElement("p");
+    oldInfo.id = "oldContactInfo";
+    oldInfo.textContent =
+      "Find registered MIVORA users using their MIVORA ID.";
+
+    heading.insertAdjacentElement("afterend", oldInfo);
+  }
+
+  let idInput = el("newContactMivoraId");
+
+  if (!idInput) {
+    idInput = document.createElement("input");
+    idInput.id = "newContactMivoraId";
+    idInput.placeholder = "Enter MIVORA ID";
+    idInput.autocomplete = "off";
+
+    oldInfo.insertAdjacentElement("afterend", idInput);
+  }
+
+  idInput.value = "";
+
+  showScreen("addContactScreen");
+}
+
+/* =========================
+   SEARCH USER BY MIVORA ID
+========================= */
+
+async function searchMivoraUser(id) {
+  if (!currentUser) {
+    notify("Please login first.");
+    return null;
+  }
+
+  const cleanId = id.trim().toUpperCase();
+
+  if (!cleanId) {
+    notify("Please enter a MIVORA ID.");
+    return null;
+  }
+
+  try {
+    const snapshot = await db.ref("users")
+      .orderByChild("mivoraId")
+      .equalTo(cleanId)
+      .once("value");
+
+    if (!snapshot.exists()) {
+      notify("User not found. They must register on MIVORA first.");
+      return null;
+    }
+
+    let found = null;
+
+    snapshot.forEach(child => {
+      if (child.key !== currentUser.uid) {
+        found = {
+          uid: child.key,
+          name: child.val().name,
+          mivoraId: child.val().mivoraId
+        };
+      }
+    });
+
+    if (!found) {
+      notify("You cannot add your own account.");
+      return null;
+    }
+
+    return found;
+
+  } catch (error) {
+    console.error(error);
+    notify("Search error: " + error.message);
+    return null;
+  }
+}
+
+/* =========================
+   SAVE CONTACT
+========================= */
+
+async function saveNewContact() {
+  const input = el("newContactMivoraId");
+
+  if (!input) {
+    notify("MIVORA ID field is missing.");
+    return;
+  }
+
+  const user = await searchMivoraUser(input.value);
+
+  if (!user) return;
+
+  const alreadyAdded = savedData.contacts.some(
+    contact => contact.uid === user.uid
+  );
+
+  if (alreadyAdded) {
+    notify("This contact is already added.");
+    return;
+  }
+
+  savedData.contacts.push(user);
+  saveData();
+
+  notify(user.name + " added successfully!");
+
+  showScreen("contactsScreen");
+}
 
 function renderContacts() {
-  const list = getElement("contactsList");
-  if (!list) return;
-
+  const list = el("contactsList");
   list.innerHTML = "";
 
-  const search =
-    (getElement("contactSearch")?.value || "").toLowerCase();
-
-  const contacts = savedData.contacts.filter(contact =>
-    String(contact.name).toLowerCase().includes(search) ||
-    String(contact.phone).toLowerCase().includes(search)
-  );
-
-  if (!contacts.length) {
-    list.textContent = "No contacts found.";
+  if (!savedData.contacts.length) {
+    list.textContent = "No contacts yet.";
     return;
   }
 
-  contacts.forEach(contact => {
+  savedData.contacts.forEach(contact => {
     const item = document.createElement("div");
     item.className = "contact-item";
 
-    const avatar = makeAvatar(contact.name);
-
-    const info = document.createElement("div");
-    info.className = "contact-info";
-
-    const name = document.createElement("strong");
+    const name = document.createElement("h3");
     name.textContent = contact.name;
 
-    const phone = document.createElement("p");
-    phone.textContent = contact.phone;
+    const id = document.createElement("p");
+    id.textContent = contact.mivoraId;
 
-    const chat = document.createElement("button");
-    chat.textContent = "Chat";
-    chat.addEventListener("click", () => openChat(contact.id));
+    const button = document.createElement("button");
+    button.textContent = "Open Chat";
+    button.onclick = () => openChat(contact);
 
-    info.append(name, phone);
-    item.append(avatar, info, chat);
+    item.append(name, id, button);
     list.appendChild(item);
   });
 }
 
-on("contactSearch", "input", renderContacts);
+/* =========================
+   CHAT - LOCAL DEMO
+========================= */
 
-on("addContactButton", "click", () => {
-  if (getElement("newContactName")) getElement("newContactName").value = "";
-  if (getElement("newContactPhone")) getElement("newContactPhone").value = "";
-  showScreen("addContactScreen");
-});
-
-on("saveContactButton", "click", () => {
-  const name = getElement("newContactName")?.value.trim() || "";
-  const phone = getElement("newContactPhone")?.value.trim() || "";
-
-  if (!name || !phone) {
-    message("Enter contact name and phone number.");
-    return;
-  }
-
-  savedData.contacts.push({
-    id: "contact_" + Date.now(),
-    name,
-    phone
-  });
-
-  saveData();
-  showScreen("contactsScreen");
-  message("Contact saved successfully!");
-});
-
-on("cancelContactButton", "click", () => {
-  showScreen("contactsScreen");
-});
-
-/* STATUS */
-
-function renderStatuses() {
-  const list = getElement("statusList");
-  if (!list) return;
-
+function renderChats() {
+  const list = el("chatList");
   list.innerHTML = "";
 
-  if (!savedData.statuses.length) {
-    list.textContent = "No status updates yet.";
+  if (!savedData.contacts.length) {
+    list.textContent = "No chats yet. Add a contact first.";
     return;
   }
 
-  savedData.statuses.slice().reverse().forEach(status => {
+  savedData.contacts.forEach(contact => {
     const item = document.createElement("div");
-    item.className = "status-item";
+    item.className = "chat-item";
 
-    const text = document.createElement("p");
-    text.textContent = status.text;
+    const name = document.createElement("h3");
+    name.textContent = contact.name;
 
-    const time = document.createElement("small");
-    time.textContent = formatTime(status.time);
+    const button = document.createElement("button");
+    button.textContent = "Open Chat";
+    button.onclick = () => openChat(contact);
 
-    item.append(text, time);
+    item.append(name, button);
     list.appendChild(item);
   });
 }
 
-on("addStatusButton", "click", () => {
-  const composer = getElement("statusComposer");
-  if (composer) composer.hidden = false;
-});
+function openChat(contact) {
+  activeContact = contact;
+  setText("chatTitle", contact.name);
+  showScreen("chatScreen");
+  renderMessages();
+}
 
-on("publishStatusButton", "click", () => {
-  const input = getElement("statusText");
-  const text = input?.value.trim() || "";
+function renderMessages() {
+  const box = el("messages");
+  box.innerHTML = "";
 
-  if (!text) {
-    message("Write something first.");
+  if (!activeContact) return;
+
+  const messages =
+    savedData.messages[activeContact.uid] || [];
+
+  if (!messages.length) {
+    box.textContent = "No messages yet. Local demo only.";
     return;
   }
 
-  savedData.statuses.push({
-    text,
+  messages.forEach(message => {
+    const item = document.createElement("div");
+    item.className = "message";
+    item.textContent = message.sender + ": " + message.text;
+    box.appendChild(item);
+  });
+}
+
+function sendMessage() {
+  if (!activeContact) return;
+
+  const input = el("messageInput");
+  const value = input.value.trim();
+
+  if (!value) return;
+
+  const key = activeContact.uid;
+
+  if (!savedData.messages[key]) {
+    savedData.messages[key] = [];
+  }
+
+  savedData.messages[key].push({
+    sender: "You",
+    text: value,
     time: Date.now()
   });
 
+  saveData();
   input.value = "";
-  if (getElement("statusComposer")) {
-    getElement("statusComposer").hidden = true;
-  }
+  renderMessages();
+}
+
+/* =========================
+   STATUS - LOCAL DEMO
+========================= */
+
+function renderStatuses() {
+  const list = el("statusList");
+  list.innerHTML = "";
+
+  savedData.statuses.forEach(status => {
+    const item = document.createElement("div");
+    item.className = "status-item";
+    item.textContent = status.text;
+    list.appendChild(item);
+  });
+}
+
+function publishStatus() {
+  const input = el("statusText");
+  const value = input.value.trim();
+
+  if (!value) return;
+
+  savedData.statuses.unshift({
+    text: value,
+    time: Date.now()
+  });
 
   saveData();
-  renderStatuses();
-  message("Status published!");
-});
+  input.value = "";
+  el("statusComposer").hidden = true;
 
-/* DEMO CALLS */
+  renderStatuses();
+}
+
+/* =========================
+   CALLS - DEMO
+========================= */
+
+function renderCalls() {
+  const list = el("callHistory");
+  list.innerHTML = "";
+
+  if (!savedData.calls.length) {
+    list.textContent = "No calls yet.";
+    return;
+  }
+
+  savedData.calls.forEach(call => {
+    const item = document.createElement("div");
+    item.className = "call-item";
+    item.textContent = call.type + " - " + call.name;
+    list.appendChild(item);
+  });
+}
 
 function startDemoCall(type) {
-  const contact = savedData.contacts[0];
+  const name = activeContact
+    ? activeContact.name
+    : "Demo Contact";
 
-  if (!contact) {
-    message("Add a contact first.");
-    return;
-  }
-
-  setText("callTypeText", type + " Call");
-  setText("callContactName", contact.name);
-
-  savedData.callHistory.push({
+  savedData.calls.unshift({
     type,
-    name: contact.name,
+    name,
     time: Date.now()
   });
 
   saveData();
+
+  setText("callTypeText", type + " Call");
+  setText("callContactName", name);
+
   showScreen("callDetailsScreen");
 }
 
-on("audioCallButton", "click", () => startDemoCall("Audio"));
-on("videoCallButton", "click", () => startDemoCall("Video"));
-on("endCallButton", "click", () => showScreen("callsScreen"));
+/* =========================
+   PROFILE SETTINGS
+========================= */
 
-function renderCallHistory() {
-  const area = getElement("callHistory");
-  if (!area) return;
+function openProfileSettings() {
+  if (!currentProfile) return;
 
-  area.innerHTML = "";
-
-  if (!savedData.callHistory.length) {
-    area.textContent = "No call history.";
-    return;
-  }
-
-  savedData.callHistory.slice().reverse().forEach(call => {
-    const item = document.createElement("p");
-    item.textContent =
-      call.type + " call — " + call.name + " · " + formatTime(call.time);
-    area.appendChild(item);
-  });
-}
-
-/* PROFILE */
-
-function renderProfile() {
-  const name = savedData.profile.name || "MIVORA User";
-
-  setText("profileDisplayName", name);
-  setText(
-    "profileDisplayPhone",
-    savedData.profile.phone || "Phone number not added"
-  );
-
-  const avatar = getElement("profileAvatar");
-
-  if (avatar) {
-    avatar.innerHTML = "";
-
-    if (savedData.profile.photo) {
-      const img = document.createElement("img");
-      img.src = savedData.profile.photo;
-      img.alt = "Profile";
-      avatar.appendChild(img);
-    } else {
-      avatar.textContent = name.charAt(0).toUpperCase();
-    }
-  }
-
-  let idElement = getElement("profileDisplayId");
-
-  if (!idElement) {
-    idElement = document.createElement("p");
-    idElement.id = "profileDisplayId";
-    getElement("profileSetting")?.appendChild(idElement);
-  }
-
-  if (idElement) {
-    idElement.className = "mivora-profile-id";
-    idElement.textContent = "MIVORA ID: " + savedData.profile.id;
-  }
-}
-
-function resizePhoto(file, callback) {
-  if (!file || !file.type.startsWith("image/")) {
-    message("Select an image.");
-    return;
-  }
-
-  const reader = new FileReader();
-
-  reader.onload = event => {
-    const img = new Image();
-
-    img.onload = () => {
-      const canvas = document.createElement("canvas");
-      const max = 320;
-
-      let width = img.width;
-      let height = img.height;
-
-      if (width > height && width > max) {
-        height = height * max / width;
-        width = max;
-      } else if (height > max) {
-        width = width * max / height;
-        height = max;
-      }
-
-      canvas.width = width;
-      canvas.height = height;
-
-      canvas.getContext("2d").drawImage(img, 0, 0, width, height);
-      callback(canvas.toDataURL("image/jpeg", 0.75));
-    };
-
-    img.onerror = () => message("Could not open image.");
-    img.src = event.target.result;
-  };
-
-  reader.onerror = () => message("Could not read image.");
-  reader.readAsDataURL(file);
-}
-
-on("profileSetting", "click", () => {
-  const content = getElement("settingsDetailContent");
-  if (!content) return;
+  const content = el("settingsDetailContent");
 
   content.innerHTML = `
-    <div style="text-align:center">
-      <img id="profilePhotoPreview"
-        class="mivora-profile-photo" alt="Profile photo">
-      <input id="profilePhotoInput" type="file" accept="image/*">
-      <button id="removeProfilePhotoButton" type="button">Remove Photo</button>
+    <div class="detail-card">
+      <h3>My Profile</h3>
+      <p>Profile Name</p>
+      <input id="editProfileName" maxlength="40">
+      <p>Your MIVORA ID</p>
+      <p id="profileIdText"></p>
+      <button id="saveProfileButton" type="button">
+        Save Profile
+      </button>
     </div>
-
-    <p>Profile Name</p>
-    <input id="editProfileName" placeholder="Your name">
-
-    <p>Phone Number</p>
-    <input id="editProfilePhone" placeholder="Phone number">
-
-    <button id="saveProfileButton" type="button">Save Profile</button>
-    <p id="profileIdText"></p>
   `;
 
+  el("editProfileName").value = currentProfile.name;
+  setText("profileIdText", currentProfile.mivoraId);
   setText("detailTitle", "My Profile");
-  showScreen("settingsDetailScreen");
-
-  getElement("editProfileName").value = savedData.profile.name;
-  getElement("editProfilePhone").value = savedData.profile.phone;
-  setText("profileIdText", "MIVORA ID: " + savedData.profile.id);
-
-  const preview = getElement("profilePhotoPreview");
-
-  if (savedData.profile.photo) {
-    preview.src = savedData.profile.photo;
-  } else {
-    preview.hidden = true;
-  }
-
-  on("profilePhotoInput", "change", event => {
-    const file = event.target.files[0];
-
-    resizePhoto(file, data => {
-      savedData.profile.photo = data;
-      preview.src = data;
-      preview.hidden = false;
-      saveData();
-      renderProfile();
-    });
-  });
-
-  on("removeProfilePhotoButton", "click", () => {
-    savedData.profile.photo = "";
-    saveData();
-    preview.removeAttribute("src");
-    preview.hidden = true;
-    renderProfile();
-  });
-
-  on("saveProfileButton", "click", () => {
-    const name = getElement("editProfileName").value.trim();
-    const phone = getElement("editProfilePhone").value.trim();
-
-    if (!name) {
-      message("Enter your profile name.");
-      return;
-    }
-
-    savedData.profile.name = name;
-    savedData.profile.phone = phone;
-
-    saveData();
-    renderProfile();
-    message("Profile saved successfully!");
-  });
-});
-
-/* SETTINGS */
-
-function openSetting(title, html) {
-  setText("detailTitle", title);
-
-  const content = getElement("settingsDetailContent");
-  if (content) content.innerHTML = html;
 
   showScreen("settingsDetailScreen");
 }
 
-on("accountSetting", "click", () => {
-  openSetting("Account", `
-    <p>Your MIVORA account</p>
-    <p id="accountId"></p>
-    <button id="logoutButton" type="button">Log Out</button>
-  `);
+async function saveProfile() {
+  if (!currentUser) return;
 
-  setText("accountId", "MIVORA ID: " + savedData.profile.id);
+  const name = el("editProfileName").value.trim();
 
-  on("logoutButton", "click", async () => {
-    try {
-      if (firebaseAuth && firebaseAuth.currentUser) {
-        await firebaseAuth.signOut();
-      }
-
-      localStorage.removeItem(SESSION_KEY);
-      showLogin();
-      message("You have logged out.");
-
-    } catch (error) {
-      message("Logout failed: " + error.message);
-    }
-  });
-});
-
-on("privacySetting", "click", () => {
-  openSetting("Privacy", `
-    <p>Privacy information</p>
-    <p>This version stores chats and app data on this device.</p>
-    <p>Online message syncing has not been connected yet.</p>
-  `);
-});
-
-on("notificationSetting", "click", () => {
-  openSetting("Notifications", `
-    <p>Notifications are not connected in this version.</p>
-  `);
-});
-
-on("aboutSetting", "click", () => {
-  openSetting("About MIVORA", `
-    <h3>MIVORA 💚</h3>
-    <p>Your Private Messaging App</p>
-    <p>Firebase Google Login Version 3.0</p>
-  `);
-});
-
-/* BACKUP SYSTEM */
-
-on("backupButton", "click", () => {
-  try {
-    const backup = JSON.stringify(savedData, null, 2);
-    const area = getElement("backupText");
-
-    if (area) area.value = backup;
-
-    setText("backupMessage", "Backup created successfully!");
-    message("MIVORA Backup Created Successfully!");
-  } catch (error) {
-    message("Backup could not be created.");
-  }
-});
-
-on("copyBackupButton", "click", async () => {
-  const area = getElement("backupText");
-
-  if (!area || !area.value.trim()) {
-    message("First create a backup!");
+  if (!name || name.length > 40) {
+    notify("Enter a valid name.");
     return;
   }
 
   try {
-    await navigator.clipboard.writeText(area.value);
-    message("Backup copied successfully!");
+    const profile = {
+      name,
+      mivoraId: currentProfile.mivoraId
+    };
+
+    await db.ref("users/" + currentUser.uid).set(profile);
+
+    currentProfile = profile;
+    updateProfileDisplay();
+
+    notify("Profile updated!");
+    showScreen("settingsScreen");
+
   } catch (error) {
-    area.select();
-    message("Please copy the selected backup manually.");
+    notify("Profile error: " + error.message);
   }
-});
+}
 
-on("restoreButton", "click", () => {
-  const file = getElement("backupFile");
-  if (file) file.click();
-});
+/* =========================
+   SETTINGS
+========================= */
 
-on("backupFile", "change", event => {
-  const file = event.target.files[0];
+function openSimpleSetting(title, message) {
+  setText("detailTitle", title);
+  el("settingsDetailContent").textContent = message;
+  showScreen("settingsDetailScreen");
+}
+
+function applyTheme() {
+  document.body.classList.toggle(
+    "light-theme",
+    savedData.theme === "light"
+  );
+
+  const toggle = el("themeToggle");
+
+  if (toggle) {
+    toggle.checked = savedData.theme === "dark";
+  }
+}
+
+function changeTheme() {
+  savedData.theme =
+    el("themeToggle").checked ? "dark" : "light";
+
+  saveData();
+  applyTheme();
+}
+
+/* =========================
+   BACKUP AND RESTORE
+========================= */
+
+function createBackup() {
+  el("backupText").value =
+    JSON.stringify(savedData, null, 2);
+
+  setText("backupMessage", "Backup created.");
+}
+
+function copyBackup() {
+  const text = el("backupText").value;
+
+  if (!text) {
+    notify("Create a backup first.");
+    return;
+  }
+
+  navigator.clipboard.writeText(text)
+    .then(() => notify("Backup copied."))
+    .catch(() => notify("Please copy manually."));
+}
+
+function restoreBackupText() {
+  try {
+    const data = JSON.parse(el("restoreText").value);
+
+    if (!data || typeof data !== "object") {
+      throw new Error("Invalid backup");
+    }
+
+    savedData = { ...defaultData, ...data };
+    saveData();
+
+    notify("Backup restored.");
+    showScreen("homeScreen");
+
+  } catch {
+    notify("Invalid backup data.");
+  }
+}
+
+function downloadBackup() {
+  createBackup();
+
+  const blob = new Blob(
+    [JSON.stringify(savedData, null, 2)],
+    { type: "application/json" }
+  );
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = "mivora-backup.json";
+  link.click();
+
+  URL.revokeObjectURL(url);
+}
+
+function restoreBackupFile(file) {
   if (!file) return;
 
   const reader = new FileReader();
 
   reader.onload = () => {
     try {
-      const restored = JSON.parse(reader.result);
-
-      if (
-        !restored ||
-        !Array.isArray(restored.contacts) ||
-        !Array.isArray(restored.statuses) ||
-        typeof restored.messages !== "object"
-      ) {
-        throw new Error("Invalid backup");
-      }
-
       savedData = {
         ...defaultData,
-        ...restored,
-        profile: {
-          ...defaultData.profile,
-          ...(restored.profile || {})
-        }
+        ...JSON.parse(reader.result)
       };
 
       saveData();
-      renderProfile();
-      renderChats();
-      renderContacts();
-      renderStatuses();
-      renderCallHistory();
+      notify("Backup restored.");
+      showScreen("homeScreen");
 
-      message("Backup restored successfully!");
-    } catch (error) {
-      message("Invalid backup file!");
+    } catch {
+      notify("Invalid backup file.");
     }
-
-    event.target.value = "";
   };
 
   reader.readAsText(file);
-});
+}
 
-/* RESTORE SESSION */
+/* =========================
+   SEARCH FILTERS
+========================= */
 
-window.addEventListener("load", () => {
-  if (!firebaseReady || !firebaseAuth) {
-    if (localStorage.getItem(SESSION_KEY) === "phone_demo") {
-      showApp();
-    } else {
-      showLogin();
-    }
+function filterList(inputId, itemClass) {
+  const query = el(inputId).value.toLowerCase();
 
-    setText("loginMessage", "Firebase is not available. Check your connection.");
-    return;
+  document.querySelectorAll("." + itemClass).forEach(item => {
+    item.style.display =
+      item.textContent.toLowerCase().includes(query)
+        ? ""
+        : "none";
+  });
+}
+
+/* =========================
+   BUTTON CONNECTIONS
+========================= */
+
+function connect(id, event, callback) {
+  const item = el(id);
+
+  if (item) {
+    item.addEventListener(event, callback);
   }
+}
 
-  firebaseAuth.onAuthStateChanged(user => {
-    if (user) {
-      savedData.profile.name = user.displayName || "MIVORA User";
-      savedData.profile.photo = user.photoURL || "";
-      savedData.profile.firebaseUid = user.uid;
+function initializeUI() {
 
-      saveData();
-      showApp();
-    } else if (localStorage.getItem(SESSION_KEY) === "phone_demo") {
-      showApp();
-    } else {
-      showLogin();
+  connect("googleLoginButton", "click", googleLogin);
+
+  connect("phoneLoginButton", "click", () => {
+    el("phoneLoginBox").hidden =
+      !el("phoneLoginBox").hidden;
+  });
+
+  connect("addContactButton", "click", prepareAddContact);
+  connect("saveContactButton", "click", saveNewContact);
+
+  connect("cancelContactButton", "click", () => {
+    showScreen("contactsScreen");
+  });
+
+  connect("sendMessageButton", "click", sendMessage);
+
+  connect("messageInput", "keydown", event => {
+    if (event.key === "Enter") sendMessage();
+  });
+
+  connect("backFromChat", "click", () => {
+    showScreen("homeScreen");
+  });
+
+  connect("addStatusButton", "click", () => {
+    el("statusComposer").hidden = false;
+  });
+
+  connect("publishStatusButton", "click", publishStatus);
+
+  connect("audioCallButton", "click", () => {
+    startDemoCall("Audio");
+  });
+
+  connect("videoCallButton", "click", () => {
+    startDemoCall("Video");
+  });
+
+  connect("endCallButton", "click", () => {
+    showScreen("callsScreen");
+  });
+
+  connect("profileSetting", "click", openProfileSettings);
+
+  // Dynamic profile save button
+  document.addEventListener("click", event => {
+    if (event.target.id === "saveProfileButton") {
+      saveProfile();
     }
   });
+
+  connect("backFromSettings", "click", () => {
+    showScreen("settingsScreen");
+  });
+
+  connect("accountSetting", "click", () => {
+    openSimpleSetting(
+      "Account",
+      "Your account uses Google Login."
+    );
+  });
+
+  connect("privacySetting", "click", () => {
+    openSimpleSetting(
+      "Privacy",
+      "Your email and phone number are not included in the public MIVORA profile."
+    );
+  });
+
+  connect("notificationSetting", "click", () => {
+    openSimpleSetting(
+      "Notifications",
+      "Notification settings will be added later."
+    );
+  });
+
+  connect("aboutSetting", "click", () => {
+    openSimpleSetting(
+      "About MIVORA",
+      "MIVORA messaging app project."
+    );
+  });
+
+  connect("themeToggle", "change", changeTheme);
+
+  connect("backupButton", "click", downloadBackup);
+  connect("copyBackupButton", "click", copyBackup);
+  connect("restoreNowButton", "click", restoreBackupText);
+
+  connect("restoreButton", "click", () => {
+    el("backupFile").click();
+  });
+
+  connect("backupFile", "change", event => {
+    restoreBackupFile(event.target.files[0]);
+  });
+
+  connect("contactSearch", "input", () => {
+    filterList("contactSearch", "contact-item");
+  });
+
+  connect("chatSearch", "input", () => {
+    filterList("chatSearch", "chat-item");
+  });
+
+  document.querySelectorAll("#bottomNav button").forEach(button => {
+    button.addEventListener("click", () => {
+
+      document.querySelectorAll("#bottomNav button")
+        .forEach(item => item.classList.remove("active"));
+
+      button.classList.add("active");
+
+      const tabs = {
+        chats: "homeScreen",
+        contacts: "contactsScreen",
+        status: "statusScreen",
+        calls: "callsScreen",
+        settings: "settingsScreen"
+      };
+
+      showScreen(tabs[button.dataset.tab]);
+    });
+  });
+}
+
+/* =========================
+   START APP
+========================= */
+
+document.addEventListener("DOMContentLoaded", () => {
+  initializeUI();
+  applyTheme();
 });
+       
