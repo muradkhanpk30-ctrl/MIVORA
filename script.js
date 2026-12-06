@@ -872,7 +872,109 @@ function filterList(inputId, itemClass) {
         : "none";
   });
 }
+/* =================================
+   MIVORA VOICE RECORDER
+   Local Recording and Playback
+================================= */
 
+let voiceRecorder = null;
+let voiceChunks = [];
+let voiceStream = null;
+let voiceURL = null;
+
+function createVoiceRecorderUI() {
+  const chat = el("chatScreen");
+  if (!chat || el("voiceRecorderBox")) return;
+
+  const box = document.createElement("div");
+  box.id = "voiceRecorderBox";
+
+  box.innerHTML = `
+    <hr>
+    <h3>🎙️ Voice Message</h3>
+
+    <button id="startVoiceButton" type="button">
+      Start Recording
+    </button>
+
+    <button id="stopVoiceButton" type="button" disabled>
+      Stop Recording
+    </button>
+
+    <p id="voiceStatus">Ready to record</p>
+
+    <audio id="voicePlayback" controls hidden></audio>
+  `;
+
+  chat.appendChild(box);
+
+  connect("startVoiceButton", "click", startVoiceRecording);
+  connect("stopVoiceButton", "click", stopVoiceRecording);
+}
+
+async function startVoiceRecording() {
+  try {
+    if (!navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia) {
+      throw new Error("Microphone is not supported here.");
+    }
+
+    voiceStream = await navigator.mediaDevices.getUserMedia({
+      audio: true
+    });
+
+    voiceChunks = [];
+
+    voiceRecorder = new MediaRecorder(voiceStream);
+
+    voiceRecorder.ondataavailable = event => {
+      if (event.data.size > 0) {
+        voiceChunks.push(event.data);
+      }
+    };
+
+    voiceRecorder.onstop = () => {
+      const audioBlob = new Blob(voiceChunks, {
+        type: voiceRecorder.mimeType || "audio/webm"
+      });
+
+      if (voiceURL) {
+        URL.revokeObjectURL(voiceURL);
+      }
+
+      voiceURL = URL.createObjectURL(audioBlob);
+
+      const player = el("voicePlayback");
+      player.src = voiceURL;
+      player.hidden = false;
+
+      setText("voiceStatus", "Recording ready. Press Play to listen.");
+
+      voiceStream.getTracks().forEach(track => track.stop());
+      voiceStream = null;
+    };
+
+    voiceRecorder.start();
+
+    el("startVoiceButton").disabled = true;
+    el("stopVoiceButton").disabled = false;
+
+    setText("voiceStatus", "Recording...");
+
+  } catch (error) {
+    console.error(error);
+    notify("Microphone error: " + error.message);
+  }
+}
+
+function stopVoiceRecording() {
+  if (voiceRecorder && voiceRecorder.state === "recording") {
+    voiceRecorder.stop();
+  }
+
+  el("startVoiceButton").disabled = false;
+  el("stopVoiceButton").disabled = true;
+}
 /* BUTTON CONNECTIONS */
 
 function initializeUI() {
@@ -891,7 +993,7 @@ function initializeUI() {
   });
 
   connect("sendMessageButton", "click", sendMessage);
-
+createVoiceRecorderUI();
   connect("messageInput", "keydown", event => {
     if (event.key === "Enter") sendMessage();
   });
