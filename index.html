@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#087b59">
   <title>MIVORA</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -16,190 +17,235 @@
 
 <main>
 
-<!-- LOGIN SCREEN -->
-<section id="loginScreen">
-  <div class="detail-card">
-    <h2>Welcome to MIVORA</h2>
-    <p>Your chats, your connections.</p>
+  <!-- LOGIN SCREEN -->
+  <section id="loginScreen">
+    <div class="detail-card">
+      <h2>Welcome to MIVORA</h2>
+      <p>Your chats, your connections.</p>
 
-    <h3>Choose your login method</h3>
+      <h3>Choose your login method</h3>
 
-    <button id="googleLoginButton" type="button">
-      Continue with Google
-    </button>
-
-    <button id="phoneLoginButton" type="button">
-      Continue with Phone Number
-    </button>
-
-    <div id="phoneLoginBox" hidden>
-      <h3>Phone Login Demo</h3>
-
-      <input id="demoPhone" type="tel"
-        placeholder="Enter a demo phone number">
-
-      <button id="sendDemoOtpButton" type="button">
-        Get Demo OTP
+      <button id="googleLoginButton" type="button">
+        Continue with Google
       </button>
 
-      <div id="otpBox" hidden>
-        <p>Demo OTP: <strong>123456</strong></p>
+      <button id="phoneLoginButton" type="button">
+        Continue with Phone Number
+      </button>
 
-        <input id="demoOtp" inputmode="numeric"
-          placeholder="Enter demo OTP">
+      <div id="phoneLoginBox" hidden>
+        <h3>Phone Login Demo</h3>
 
-        <button id="verifyDemoOtpButton" type="button">
-          Verify OTP
+        <input id="demoPhone" type="tel"
+          placeholder="Enter a demo phone number">
+
+        <button id="sendDemoOtpButton" type="button">
+          Get Demo OTP
+        </button>
+
+        <div id="otpBox" hidden>
+          <p>Demo OTP: <strong>123456</strong></p>
+
+          <input id="demoOtp" inputmode="numeric"
+            placeholder="Enter demo OTP">
+
+          <button id="verifyDemoOtpButton" type="button">
+            Verify OTP
+          </button>
+        </div>
+      </div>
+
+      <p id="loginMessage">
+        Connect with your Google account.
+      </p>
+    </div>
+  </section>
+
+  <!-- APP SCREEN -->
+  <div id="appScreen" hidden>
+
+    <!-- CHATS -->
+    <section id="homeScreen">
+      <h2>Welcome to MIVORA</h2>
+      <p>Your chats, your connections.</p>
+      <input id="chatSearch" placeholder="Search chats">
+      <div id="chatList"></div>
+    </section>
+
+    <!-- CONTACTS -->
+    <section id="contactsScreen" class="hidden">
+      <h2>Contacts</h2>
+      <input id="contactSearch" placeholder="Search contacts">
+      <button id="addContactButton" type="button">
+        Add Contact
+      </button>
+      <div id="contactsList"></div>
+    </section>
+
+    <!-- ADD CONTACT -->
+    <section id="addContactScreen" class="hidden">
+      <h2>Add New Contact</h2>
+      <input id="newContactName" placeholder="Contact name">
+      <input id="newContactPhone" placeholder="Phone number">
+      <button id="saveContactButton" type="button">
+        Save Contact
+      </button>
+      <button id="cancelContactButton" type="button">
+        Cancel
+      </button>
+    </section>
+
+    <!-- STATUS -->
+    <section id="statusScreen" class="hidden">
+      <h2>Status</h2>
+      <button id="addStatusButton" type="button">
+        Add Status
+      </button>
+
+      <div id="statusComposer" hidden>
+        <textarea id="statusText"
+          placeholder="Write your status"></textarea>
+
+        <button id="publishStatusButton" type="button">
+          Publish Status
         </button>
       </div>
-    </div>
 
-    <p id="loginMessage">
-      Connect with your Google account.
-    </p>
+      <div id="statusList"></div>
+    </section>
+
+    <!-- CHAT -->
+    <section id="chatScreen" class="hidden">
+      <button id="backFromChat" type="button">← Back</button>
+      <h2 id="chatTitle">Chat</h2>
+      <div id="messages"></div>
+      <input id="messageInput" placeholder="Write a message">
+      <button id="sendMessageButton" type="button">
+        Send
+      </button>
+    </section>
+
+    <!-- CALLS -->
+    <section id="callsScreen" class="hidden">
+      <h2>Calls</h2>
+      <div id="callHistory"></div>
+
+      <button id="audioCallButton" type="button">
+        Audio Call
+      </button>
+
+      <button id="videoCallButton" type="button">
+        Video Call
+      </button>
+    </section>
+
+    <!-- CALL DETAILS -->
+    <section id="callDetailsScreen" class="hidden">
+      <h2 id="callTypeText">Call</h2>
+      <p id="callContactName"></p>
+      <p>Demo call screen</p>
+      <button id="endCallButton" type="button">
+        End Call
+      </button>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="settingsScreen" class="hidden">
+      <h2>Settings</h2>
+
+      <div class="detail-card" id="profileSetting">
+        <h3>My Profile</h3>
+        <p id="profileDisplayName">My Profile</p>
+        <p id="profileDisplayPhone">Phone number not added</p>
+        <span id="profileAvatar">M</span>
+      </div>
+
+      <div class="detail-card" id="accountSetting">
+        <h3>Account</h3>
+      </div>
+
+      <div class="detail-card" id="privacySetting">
+        <h3>Privacy</h3>
+      </div>
+
+      <div class="detail-card" id="notificationSetting">
+        <h3>Notifications</h3>
+      </div>
+
+      <div class="detail-card">
+        <label>
+          Dark Theme
+          <input type="checkbox" id="themeToggle" checked>
+        </label>
+      </div>
+
+      <div class="detail-card" id="aboutSetting">
+        <h3>About MIVORA</h3>
+      </div>
+
+      <button type="button"
+        onclick="showScreen('backupScreen')">
+        Backup & Restore
+      </button>
+    </section>
+
+    <!-- SETTINGS DETAILS -->
+    <section id="settingsDetailScreen" class="hidden">
+      <button id="backFromSettings" type="button">
+        ← Back
+      </button>
+      <h2 id="detailTitle">Settings</h2>
+      <div id="settingsDetailContent"></div>
+    </section>
+
+    <!-- BACKUP -->
+    <section id="backupScreen" class="hidden">
+      <button type="button"
+        onclick="showScreen('settingsScreen')">
+        ← Back to Settings
+      </button>
+
+      <h2>Backup & Restore</h2>
+      <p>Save your MIVORA data safely.</p>
+
+      <button id="backupButton" type="button">
+        Create Backup
+      </button>
+
+      <button id="restoreButton" type="button">
+        Restore Backup
+      </button>
+
+      <input type="file" id="backupFile"
+        accept=".json,application/json" hidden>
+
+      <p id="backupMessage"></p>
+
+      <h3>Backup Data</h3>
+
+      <textarea id="backupText"
+        placeholder="Your backup data will appear here"
+        style="width:100%;height:180px;box-sizing:border-box;"></textarea>
+
+      <button id="copyBackupButton" type="button">
+        Copy Backup Data
+      </button>
+
+      <h3>Restore from Notes</h3>
+
+      <textarea id="restoreText"
+        placeholder="Paste your saved backup data here"
+        style="width:100%;height:180px;box-sizing:border-box;"></textarea>
+
+      <button id="restoreNowButton" type="button">
+        Restore Now
+      </button>
+    </section>
+
   </div>
-</section>
-
-<!-- APP SCREEN -->
-<div id="appScreen" hidden>
-
-<section id="homeScreen">
-  <h2>Welcome to MIVORA</h2>
-  <p>Your chats, your connections.</p>
-  <input id="chatSearch" placeholder="Search chats">
-  <div id="chatList"></div>
-</section>
-
-<section id="contactsScreen" class="hidden">
-  <h2>Contacts</h2>
-  <input id="contactSearch" placeholder="Search contacts">
-  <button id="addContactButton">Add Contact</button>
-  <div id="contactsList"></div>
-</section>
-
-<section id="addContactScreen" class="hidden">
-  <h2>Add New Contact</h2>
-  <input id="newContactName" placeholder="Contact name">
-  <input id="newContactPhone" placeholder="Phone number">
-  <button id="saveContactButton">Save Contact</button>
-  <button id="cancelContactButton">Cancel</button>
-</section>
-
-<section id="statusScreen" class="hidden">
-  <h2>Status</h2>
-  <button id="addStatusButton">Add Status</button>
-
-  <div id="statusComposer" hidden>
-    <textarea id="statusText"
-      placeholder="Write your status"></textarea>
-    <button id="publishStatusButton">Publish Status</button>
-  </div>
-
-  <div id="statusList"></div>
-</section>
-
-<section id="chatScreen" class="hidden">
-  <button id="backFromChat">← Back</button>
-  <h2 id="chatTitle">Chat</h2>
-  <div id="messages"></div>
-  <input id="messageInput" placeholder="Write a message">
-  <button id="sendMessageButton">Send</button>
-</section>
-
-<section id="callsScreen" class="hidden">
-  <h2>Calls</h2>
-  <div id="callHistory"></div>
-  <button id="audioCallButton">Audio Call</button>
-  <button id="videoCallButton">Video Call</button>
-</section>
-
-<section id="callDetailsScreen" class="hidden">
-  <h2 id="callTypeText">Call</h2>
-  <p id="callContactName"></p>
-  <p>Demo call screen</p>
-  <button id="endCallButton">End Call</button>
-</section>
-
-<section id="settingsScreen" class="hidden">
-  <h2>Settings</h2>
-
-  <div class="detail-card" id="profileSetting">
-    <h3>My Profile</h3>
-    <p id="profileDisplayName">My Profile</p>
-    <p id="profileDisplayPhone">Phone number not added</p>
-    <span id="profileAvatar">M</span>
-  </div>
-
-  <div class="detail-card" id="accountSetting">
-    <h3>Account</h3>
-  </div>
-
-  <div class="detail-card" id="privacySetting">
-    <h3>Privacy</h3>
-  </div>
-
-  <div class="detail-card" id="notificationSetting">
-    <h3>Notifications</h3>
-  </div>
-
-  <div class="detail-card">
-    <label>
-      Dark Theme
-      <input type="checkbox" id="themeToggle" checked>
-    </label>
-  </div>
-
-  <div class="detail-card" id="aboutSetting">
-    <h3>About MIVORA</h3>
-  </div>
-
-  <button onclick="showScreen('backupScreen')">
-    Backup & Restore
-  </button>
-</section>
-
-<section id="settingsDetailScreen" class="hidden">
-  <button id="backFromSettings">← Back</button>
-  <h2 id="detailTitle">Settings</h2>
-  <div id="settingsDetailContent"></div>
-</section>
-
-<section id="backupScreen" class="hidden">
-  <button onclick="showScreen('settingsScreen')">
-    ← Back to Settings
-  </button>
-
-  <h2>Backup & Restore</h2>
-  <p>Save your MIVORA data safely.</p>
-
-  <button id="backupButton">Create Backup</button>
-  <button id="restoreButton">Restore Backup</button>
-
-  <input type="file" id="backupFile"
-    accept=".json,application/json" hidden>
-
-  <p id="backupMessage"></p>
-
-  <h3>Backup Data</h3>
-
-  <textarea id="backupText"
-    placeholder="Your backup data will appear here"
-    style="width:100%;height:180px;box-sizing:border-box;"></textarea>
-
-  <button id="copyBackupButton">Copy Backup Data</button>
-
-  <h3>Restore from Notes</h3>
-
-  <textarea id="restoreText"
-    placeholder="Paste your saved backup data here"
-    style="width:100%;height:180px;box-sizing:border-box;"></textarea>
-
-  <button id="restoreNowButton">Restore Now</button>
-</section>
-
-</div>
 </main>
 
+<!-- BOTTOM NAVIGATION -->
 <nav id="bottomNav" hidden>
   <button data-tab="chats" class="active">Chats</button>
   <button data-tab="contacts">Contacts</button>
@@ -211,6 +257,7 @@
 <!-- FIREBASE SDK -->
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 
 <!-- MAIN APP -->
 <script src="script.js"></script>
