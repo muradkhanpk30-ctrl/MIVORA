@@ -1,11 +1,11 @@
 
 /* =========================================
-   MIVORA VERSION 5.0
-   Firebase Login + Profile + MIVORA ID
+   MIVORA VERSION 6.1
+   Firebase Authentication + REAL TIME CHAT
 ========================================= */
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAZszubi0Z4Y8BIpihxTWEbNjJ9q2DyfCI",
+  apiKey:  "AIzaSyAZszubi0Z4Y8BIpihxTWEbNjJ9q2DyfCI",
   authDomain: "mivora-1001a.firebaseapp.com",
   databaseURL: "https://mivora-1001a-default-rtdb.firebaseio.com",
   projectId: "mivora-1001a",
@@ -22,12 +22,11 @@ if (!firebase.apps.length) {
 const auth = firebase.auth();
 const db = firebase.database();
 
-const STORAGE_KEY = "mivora_data_v5";
+const STORAGE_KEY = "mivora_data_v6";
 
 const defaultData = {
   contacts: [],
   statuses: [],
-  messages: {},
   calls: [],
   theme: "dark"
 };
@@ -35,10 +34,13 @@ const defaultData = {
 let savedData;
 
 try {
-  savedData = {
-    ...defaultData,
-    ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")
-  };
+  const oldData = JSON.parse(
+    localStorage.getItem(STORAGE_KEY) ||
+    localStorage.getItem("mivora_data_v5") ||
+    "{}"
+  );
+
+  savedData = { ...defaultData, ...oldData };
 } catch {
   savedData = { ...defaultData };
 }
@@ -46,6 +48,12 @@ try {
 let currentUser = null;
 let currentProfile = null;
 let activeContact = null;
+let activeChatId = null;
+let inboxListener = null;
+let messageListener = null;
+let activeMessagesRef = null;
+
+/* HELPERS */
 
 function el(id) {
   return document.getElementById(id);
@@ -64,49 +72,35 @@ function notify(message) {
   alert(message);
 }
 
-/* =========================
-   GOOGLE LOGIN
-========================= */
+function connect(id, event, callback) {
+  const item = el(id);
+  if (item) item.addEventListener(event, callback);
+}
+
+/* GOOGLE LOGIN */
 
 async function googleLogin() {
   try {
-    setText("loginMessage", "Connecting to Google...");
+    setText("loginMessage", "Opening Google Login...");
 
     const provider = new firebase.auth.GoogleAuthProvider();
 
-    await auth.signInWithPopup(provider);
+    await auth.signInWithRedirect(provider);
 
   } catch (error) {
     console.error(error);
-
-    if (
-      error.code === "auth/popup-blocked" ||
-      error.code === "auth/popup-closed-by-user"
-    ) {
-      try {
-        await auth.signInWithRedirect(
-          new firebase.auth.GoogleAuthProvider()
-        );
-      } catch (e) {
-        setText("loginMessage", e.message);
-      }
-    } else {
-      setText("loginMessage", error.message);
-    }
+    setText("loginMessage", error.message);
   }
 }
 
-/* =========================
-   FIREBASE PROFILE
-========================= */
+/* USER PROFILE */
 
 async function createProfile(user) {
   const ref = db.ref("users/" + user.uid);
   const snapshot = await ref.once("value");
-
   const old = snapshot.val() || {};
 
-  const profile = {
+  currentProfile = {
     name: (
       old.name ||
       user.displayName ||
@@ -119,9 +113,7 @@ async function createProfile(user) {
         .substring(0, 12).toUpperCase())
   };
 
-  await ref.set(profile);
-
-  currentProfile = profile;
+  await ref.set(currentProfile);
 }
 
 function updateProfileDisplay() {
@@ -132,14 +124,13 @@ function updateProfileDisplay() {
     "profileDisplayPhone",
     "MIVORA ID: " + currentProfile.mivoraId
   );
-
-  const avatar = el("profileAvatar");
-
-  if (avatar) {
-    avatar.textContent =
-      currentProfile.name.charAt(0).toUpperCase();
-  }
+  setText(
+    "profileAvatar",
+    currentProfile.name.charAt(0).toUpperCase()
+  );
 }
+
+/* LOGIN STATE */
 
 async function handleLogin(user) {
   try {
@@ -153,6 +144,8 @@ async function handleLogin(user) {
 
     updateProfileDisplay();
     applyTheme();
+
+    listenToInbox();
     showScreen("homeScreen");
 
   } catch (error) {
@@ -171,12 +164,19 @@ auth.onAuthStateChanged(user => {
     el("loginScreen").hidden = false;
     el("appScreen").hidden = true;
     el("bottomNav").hidden = true;
+
+    if (inboxListener && currentUser) {
+      db.ref("userChats/" + currentUser.uid)
+        .off("value", inboxListener);
+    }
+
+    if (activeMessagesRef && messageListener) {
+      activeMessagesRef.off("value", messageListener);
+    }
   }
 });
 
-/* =========================
-   NAVIGATION
-========================= */
+/* NAVIGATION */
 
 function showScreen(id) {
   const screens = [
@@ -218,51 +218,44 @@ function showScreen(id) {
 
 window.showScreen = showScreen;
 
-/* =========================
-   ADD CONTACT - FIXED FORM
-========================= */
+/* ADD CONTACT */
 
 function prepareAddContact() {
   const nameInput = el("newContactName");
   const phoneInput = el("newContactPhone");
 
-  // Hide old fields
   if (nameInput) nameInput.hidden = true;
   if (phoneInput) phoneInput.hidden = true;
 
-  // Hide their labels/text
   const heading = el("addContactScreen").querySelector("h2");
 
-  let oldInfo = el("oldContactInfo");
+  let info = el("oldContactInfo");
 
-  if (!oldInfo) {
-    oldInfo = document.createElement("p");
-    oldInfo.id = "oldContactInfo";
-    oldInfo.textContent =
+  if (!info) {
+    info = document.createElement("p");
+    info.id = "oldContactInfo";
+    info.textContent =
       "Find registered MIVORA users using their MIVORA ID.";
 
-    heading.insertAdjacentElement("afterend", oldInfo);
+    heading.insertAdjacentElement("afterend", info);
   }
 
-  let idInput = el("newContactMivoraId");
+  let input = el("newContactMivoraId");
 
-  if (!idInput) {
-    idInput = document.createElement("input");
-    idInput.id = "newContactMivoraId";
-    idInput.placeholder = "Enter MIVORA ID";
-    idInput.autocomplete = "off";
+  if (!input) {
+    input = document.createElement("input");
+    input.id = "newContactMivoraId";
+    input.placeholder = "Enter MIVORA ID";
+    input.autocomplete = "off";
 
-    oldInfo.insertAdjacentElement("afterend", idInput);
+    info.insertAdjacentElement("afterend", input);
   }
 
-  idInput.value = "";
-
+  input.value = "";
   showScreen("addContactScreen");
 }
 
-/* =========================
-   SEARCH USER BY MIVORA ID
-========================= */
+/* SEARCH USER */
 
 async function searchMivoraUser(id) {
   if (!currentUser) {
@@ -283,11 +276,6 @@ async function searchMivoraUser(id) {
       .equalTo(cleanId)
       .once("value");
 
-    if (!snapshot.exists()) {
-      notify("User not found. They must register on MIVORA first.");
-      return null;
-    }
-
     let found = null;
 
     snapshot.forEach(child => {
@@ -301,8 +289,7 @@ async function searchMivoraUser(id) {
     });
 
     if (!found) {
-      notify("You cannot add your own account.");
-      return null;
+      notify("User not found. Check their MIVORA ID.");
     }
 
     return found;
@@ -314,27 +301,22 @@ async function searchMivoraUser(id) {
   }
 }
 
-/* =========================
-   SAVE CONTACT
-========================= */
+/* SAVE CONTACT */
 
 async function saveNewContact() {
   const input = el("newContactMivoraId");
 
-  if (!input) {
-    notify("MIVORA ID field is missing.");
-    return;
-  }
+  if (!input) return;
 
   const user = await searchMivoraUser(input.value);
 
   if (!user) return;
 
-  const alreadyAdded = savedData.contacts.some(
+  const exists = savedData.contacts.some(
     contact => contact.uid === user.uid
   );
 
-  if (alreadyAdded) {
+  if (exists) {
     notify("This contact is already added.");
     return;
   }
@@ -344,11 +326,244 @@ async function saveNewContact() {
 
   notify(user.name + " added successfully!");
 
+  renderContacts();
   showScreen("contactsScreen");
 }
 
+/* CHAT ID */
+
+function getChatId(uid1, uid2) {
+  return [uid1, uid2].sort().join("_");
+}
+
+/* OPEN REAL CHAT */
+
+async function openChat(contact) {
+  if (!currentUser || !contact || !contact.uid) return;
+
+  activeContact = contact;
+  activeChatId = getChatId(currentUser.uid, contact.uid);
+
+  try {
+    const membersRef =
+      db.ref("chats/" + activeChatId + "/members");
+
+    const snapshot = await membersRef.once("value");
+
+    if (!snapshot.exists()) {
+      const members = {};
+
+      members[currentUser.uid] = true;
+      members[contact.uid] = true;
+
+      await membersRef.set(members);
+    } else {
+      const members = snapshot.val();
+
+      if (
+        !members ||
+        members[currentUser.uid] !== true ||
+        members[contact.uid] !== true
+      ) {
+        throw new Error("Chat membership could not be verified.");
+      }
+    }
+
+    const myIndex = {
+      peerUid: contact.uid,
+      peerName: contact.name,
+      updatedAt: Date.now()
+    };
+
+    const theirIndex = {
+      peerUid: currentUser.uid,
+      peerName: currentProfile.name,
+      updatedAt: Date.now()
+    };
+
+    await db.ref(
+      "userChats/" + currentUser.uid + "/" + activeChatId
+    ).set(myIndex);
+
+    await db.ref(
+      "userChats/" + contact.uid + "/" + activeChatId
+    ).set(theirIndex);
+
+    setText("chatTitle", contact.name);
+
+    showScreen("chatScreen");
+    listenToMessages();
+
+  } catch (error) {
+    console.error(error);
+    notify("Chat error: " + error.message);
+  }
+}
+
+/* REAL-TIME INBOX */
+
+function listenToInbox() {
+  if (!currentUser) return;
+
+  const inboxRef = db.ref("userChats/" + currentUser.uid);
+
+  if (inboxListener) {
+    inboxRef.off("value", inboxListener);
+  }
+
+  inboxListener = async snapshot => {
+    const jobs = [];
+
+    snapshot.forEach(child => {
+      const data = child.val();
+
+      if (!data || !data.peerUid) return;
+
+      jobs.push(
+        db.ref("users/" + data.peerUid)
+          .once("value")
+          .then(profileSnapshot => {
+            const profile = profileSnapshot.val();
+
+            if (!profile) return;
+
+            const contact = {
+              uid: data.peerUid,
+              name: profile.name,
+              mivoraId: profile.mivoraId
+            };
+
+            const index = savedData.contacts.findIndex(
+              item => item.uid === contact.uid
+            );
+
+            if (index === -1) {
+              savedData.contacts.push(contact);
+            } else {
+              savedData.contacts[index] = contact;
+            }
+          })
+          .catch(console.error)
+      );
+    });
+
+    await Promise.all(jobs);
+
+    saveData();
+    renderChats();
+    renderContacts();
+  };
+
+  inboxRef.on("value", inboxListener, error => {
+    console.error(error);
+    notify("Inbox error: " + error.message);
+  });
+}
+
+/* REAL-TIME MESSAGES */
+
+function listenToMessages() {
+  if (!activeChatId) return;
+
+  if (activeMessagesRef && messageListener) {
+    activeMessagesRef.off("value", messageListener);
+  }
+
+  activeMessagesRef = db.ref(
+    "chats/" + activeChatId + "/messages"
+  );
+
+  messageListener = snapshot => {
+    const box = el("messages");
+    box.innerHTML = "";
+
+    if (!snapshot.exists()) {
+      box.textContent =
+        "No messages yet. Send your first message!";
+      return;
+    }
+
+    snapshot.forEach(child => {
+      const message = child.val();
+
+      const item = document.createElement("div");
+      item.className = "message";
+
+      const sender = document.createElement("strong");
+
+      sender.textContent =
+        message.senderId === currentUser.uid
+          ? "You: "
+          : (message.senderName || activeContact.name) + ": ";
+
+      const content = document.createElement("span");
+      content.textContent = message.text || "";
+
+      item.append(sender, content);
+      box.appendChild(item);
+    });
+
+    box.scrollTop = box.scrollHeight;
+  };
+
+  activeMessagesRef.on("value", messageListener, error => {
+    console.error(error);
+    notify("Message loading error: " + error.message);
+  });
+}
+
+/* SEND MESSAGE */
+
+async function sendMessage() {
+  if (!activeChatId || !activeContact || !currentUser) {
+    notify("Open a chat first.");
+    return;
+  }
+
+  const input = el("messageInput");
+  const value = input.value.trim();
+
+  if (!value) return;
+
+  if (value.length > 4000) {
+    notify("Message is too long.");
+    return;
+  }
+
+  try {
+    const messageRef = db.ref(
+      "chats/" + activeChatId + "/messages"
+    ).push();
+
+    await messageRef.set({
+      senderId: currentUser.uid,
+      senderName: currentProfile.name,
+      text: value,
+      createdAt: firebase.database.ServerValue.TIMESTAMP
+    });
+
+    await db.ref(
+      "userChats/" + currentUser.uid + "/" + activeChatId
+    ).update({ updatedAt: Date.now() });
+
+    await db.ref(
+      "userChats/" + activeContact.uid + "/" + activeChatId
+    ).update({ updatedAt: Date.now() });
+
+    input.value = "";
+
+  } catch (error) {
+    console.error(error);
+    notify("Message could not be sent: " + error.message);
+  }
+}
+
+/* RENDER CONTACTS */
+
 function renderContacts() {
   const list = el("contactsList");
+  if (!list) return;
+
   list.innerHTML = "";
 
   if (!savedData.contacts.length) {
@@ -364,7 +579,7 @@ function renderContacts() {
     name.textContent = contact.name;
 
     const id = document.createElement("p");
-    id.textContent = contact.mivoraId;
+    id.textContent = contact.mivoraId || "";
 
     const button = document.createElement("button");
     button.textContent = "Open Chat";
@@ -375,12 +590,12 @@ function renderContacts() {
   });
 }
 
-/* =========================
-   CHAT - LOCAL DEMO
-========================= */
+/* RENDER CHATS */
 
 function renderChats() {
   const list = el("chatList");
+  if (!list) return;
+
   list.innerHTML = "";
 
   if (!savedData.contacts.length) {
@@ -404,67 +619,16 @@ function renderChats() {
   });
 }
 
-function openChat(contact) {
-  activeContact = contact;
-  setText("chatTitle", contact.name);
-  showScreen("chatScreen");
-  renderMessages();
-}
-
-function renderMessages() {
-  const box = el("messages");
-  box.innerHTML = "";
-
-  if (!activeContact) return;
-
-  const messages =
-    savedData.messages[activeContact.uid] || [];
-
-  if (!messages.length) {
-    box.textContent = "No messages yet. Local demo only.";
-    return;
-  }
-
-  messages.forEach(message => {
-    const item = document.createElement("div");
-    item.className = "message";
-    item.textContent = message.sender + ": " + message.text;
-    box.appendChild(item);
-  });
-}
-
-function sendMessage() {
-  if (!activeContact) return;
-
-  const input = el("messageInput");
-  const value = input.value.trim();
-
-  if (!value) return;
-
-  const key = activeContact.uid;
-
-  if (!savedData.messages[key]) {
-    savedData.messages[key] = [];
-  }
-
-  savedData.messages[key].push({
-    sender: "You",
-    text: value,
-    time: Date.now()
-  });
-
-  saveData();
-  input.value = "";
-  renderMessages();
-}
-
-/* =========================
-   STATUS - LOCAL DEMO
-========================= */
+/* STATUS - LOCAL DEMO */
 
 function renderStatuses() {
   const list = el("statusList");
   list.innerHTML = "";
+
+  if (!savedData.statuses.length) {
+    list.textContent = "No statuses yet.";
+    return;
+  }
 
   savedData.statuses.forEach(status => {
     const item = document.createElement("div");
@@ -486,15 +650,14 @@ function publishStatus() {
   });
 
   saveData();
+
   input.value = "";
   el("statusComposer").hidden = true;
 
   renderStatuses();
 }
 
-/* =========================
-   CALLS - DEMO
-========================= */
+/* CALLS - DEMO */
 
 function renderCalls() {
   const list = el("callHistory");
@@ -532,9 +695,7 @@ function startDemoCall(type) {
   showScreen("callDetailsScreen");
 }
 
-/* =========================
-   PROFILE SETTINGS
-========================= */
+/* PROFILE SETTINGS */
 
 function openProfileSettings() {
   if (!currentProfile) return;
@@ -548,7 +709,7 @@ function openProfileSettings() {
       <input id="editProfileName" maxlength="40">
       <p>Your MIVORA ID</p>
       <p id="profileIdText"></p>
-      <button id="saveProfileButton" type="button">
+      <button id="saveProfileButton">
         Save Profile
       </button>
     </div>
@@ -590,9 +751,7 @@ async function saveProfile() {
   }
 }
 
-/* =========================
-   SETTINGS
-========================= */
+/* SETTINGS */
 
 function openSimpleSetting(title, message) {
   setText("detailTitle", title);
@@ -621,47 +780,13 @@ function changeTheme() {
   applyTheme();
 }
 
-/* =========================
-   BACKUP AND RESTORE
-========================= */
+/* BACKUP */
 
 function createBackup() {
   el("backupText").value =
     JSON.stringify(savedData, null, 2);
 
   setText("backupMessage", "Backup created.");
-}
-
-function copyBackup() {
-  const text = el("backupText").value;
-
-  if (!text) {
-    notify("Create a backup first.");
-    return;
-  }
-
-  navigator.clipboard.writeText(text)
-    .then(() => notify("Backup copied."))
-    .catch(() => notify("Please copy manually."));
-}
-
-function restoreBackupText() {
-  try {
-    const data = JSON.parse(el("restoreText").value);
-
-    if (!data || typeof data !== "object") {
-      throw new Error("Invalid backup");
-    }
-
-    savedData = { ...defaultData, ...data };
-    saveData();
-
-    notify("Backup restored.");
-    showScreen("homeScreen");
-
-  } catch {
-    notify("Invalid backup data.");
-  }
 }
 
 function downloadBackup() {
@@ -682,6 +807,34 @@ function downloadBackup() {
   URL.revokeObjectURL(url);
 }
 
+function copyBackup() {
+  const text = el("backupText").value;
+
+  if (!text) {
+    notify("Create a backup first.");
+    return;
+  }
+
+  navigator.clipboard.writeText(text)
+    .then(() => notify("Backup copied."))
+    .catch(() => notify("Please copy manually."));
+}
+
+function restoreBackupText() {
+  try {
+    const data = JSON.parse(el("restoreText").value);
+
+    savedData = { ...defaultData, ...data };
+    saveData();
+
+    notify("Backup restored.");
+    showScreen("homeScreen");
+
+  } catch {
+    notify("Invalid backup data.");
+  }
+}
+
 function restoreBackupFile(file) {
   if (!file) return;
 
@@ -695,6 +848,7 @@ function restoreBackupFile(file) {
       };
 
       saveData();
+
       notify("Backup restored.");
       showScreen("homeScreen");
 
@@ -706,9 +860,7 @@ function restoreBackupFile(file) {
   reader.readAsText(file);
 }
 
-/* =========================
-   SEARCH FILTERS
-========================= */
+/* SEARCH FILTER */
 
 function filterList(inputId, itemClass) {
   const query = el(inputId).value.toLowerCase();
@@ -721,20 +873,9 @@ function filterList(inputId, itemClass) {
   });
 }
 
-/* =========================
-   BUTTON CONNECTIONS
-========================= */
-
-function connect(id, event, callback) {
-  const item = el(id);
-
-  if (item) {
-    item.addEventListener(event, callback);
-  }
-}
+/* BUTTON CONNECTIONS */
 
 function initializeUI() {
-
   connect("googleLoginButton", "click", googleLogin);
 
   connect("phoneLoginButton", "click", () => {
@@ -779,7 +920,6 @@ function initializeUI() {
 
   connect("profileSetting", "click", openProfileSettings);
 
-  // Dynamic profile save button
   document.addEventListener("click", event => {
     if (event.target.id === "saveProfileButton") {
       saveProfile();
@@ -800,7 +940,7 @@ function initializeUI() {
   connect("privacySetting", "click", () => {
     openSimpleSetting(
       "Privacy",
-      "Your email and phone number are not included in the public MIVORA profile."
+      "Your account is connected to Google."
     );
   });
 
@@ -842,7 +982,6 @@ function initializeUI() {
 
   document.querySelectorAll("#bottomNav button").forEach(button => {
     button.addEventListener("click", () => {
-
       document.querySelectorAll("#bottomNav button")
         .forEach(item => item.classList.remove("active"));
 
@@ -861,12 +1000,9 @@ function initializeUI() {
   });
 }
 
-/* =========================
-   START APP
-========================= */
+/* START APP */
 
 document.addEventListener("DOMContentLoaded", () => {
   initializeUI();
   applyTheme();
 });
-       
