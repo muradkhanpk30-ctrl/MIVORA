@@ -8,7 +8,7 @@
 /* FIREBASE CONFIG */
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAZszubi0Z4Y8BIpihxTWEbNj9Jq2DyfCI",
+  apiKey: "AIzaSyCxjaiFU2-WN3GNcAo9s4b73EQnJSoQpZY",
   authDomain: "mivora-1001a.firebaseapp.com",
   databaseURL: "https://mivora-1001a-default-rtdb.firebaseio.com",
   projectId: "mivora-1001a",
@@ -1036,8 +1036,8 @@ function restoreBackupFile(file) {
 
   const reader = new FileReader();
 
-  reader.onload =() => {
-     try {
+  reader.onload =  () => {
+    try {
       savedData = {
         ...defaultData,
         ...JSON.parse(reader.result)
@@ -1740,4 +1740,3 @@ document.addEventListener(
     applyTheme();
   }
 );
-     
