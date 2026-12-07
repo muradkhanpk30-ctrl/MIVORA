@@ -1,11 +1,14 @@
 
 /* =========================================
-   MIVORA VERSION 6.1
-   Firebase Authentication + REAL TIME CHAT
+   MIVORA VERSION 6.2
+   Firebase Login + REAL TIME CHAT
+   Local Voice Recording + Playback
 ========================================= */
 
+/* FIREBASE CONFIG */
+
 const firebaseConfig = {
-  apiKey:  "AIzaSyAZszubi0Z4Y8BIpihxTWEbNjJ9q2DyfCI",
+  apiKey: "AIzaSyAZszubi0Z4Y8BIpihxTWEbNj9Jq2DyfCI",
   authDomain: "mivora-1001a.firebaseapp.com",
   databaseURL: "https://mivora-1001a-default-rtdb.firebaseio.com",
   projectId: "mivora-1001a",
@@ -21,6 +24,8 @@ if (!firebase.apps.length) {
 
 const auth = firebase.auth();
 const db = firebase.database();
+
+/* STORAGE */
 
 const STORAGE_KEY = "mivora_data_v6";
 
@@ -41,17 +46,29 @@ try {
   );
 
   savedData = { ...defaultData, ...oldData };
-} catch {
+} catch (error) {
   savedData = { ...defaultData };
 }
+
+/* APP STATE */
 
 let currentUser = null;
 let currentProfile = null;
 let activeContact = null;
 let activeChatId = null;
+
 let inboxListener = null;
+let inboxRef = null;
+
 let messageListener = null;
 let activeMessagesRef = null;
+
+/* VOICE STATE */
+
+let voiceRecorder = null;
+let voiceChunks = [];
+let voiceStream = null;
+let voiceURL = null;
 
 /* HELPERS */
 
@@ -60,7 +77,10 @@ function el(id) {
 }
 
 function saveData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(savedData));
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify(savedData)
+  );
 }
 
 function setText(id, value) {
@@ -74,7 +94,10 @@ function notify(message) {
 
 function connect(id, event, callback) {
   const item = el(id);
-  if (item) item.addEventListener(event, callback);
+
+  if (item) {
+    item.addEventListener(event, callback);
+  }
 }
 
 /* GOOGLE LOGIN */
@@ -83,7 +106,8 @@ async function googleLogin() {
   try {
     setText("loginMessage", "Opening Google Login...");
 
-    const provider = new firebase.auth.GoogleAuthProvider();
+    const provider =
+      new firebase.auth.GoogleAuthProvider();
 
     await auth.signInWithRedirect(provider);
 
@@ -97,6 +121,7 @@ async function googleLogin() {
 
 async function createProfile(user) {
   const ref = db.ref("users/" + user.uid);
+
   const snapshot = await ref.once("value");
   const old = snapshot.val() || {};
 
@@ -109,8 +134,10 @@ async function createProfile(user) {
 
     mivoraId:
       old.mivoraId ||
-      ("MV" + user.uid.replace(/[^a-zA-Z0-9]/g, "")
-        .substring(0, 12).toUpperCase())
+      ("MV" + user.uid
+        .replace(/[^a-zA-Z0-9]/g, "")
+        .substring(0, 12)
+        .toUpperCase())
   };
 
   await ref.set(currentProfile);
@@ -119,11 +146,16 @@ async function createProfile(user) {
 function updateProfileDisplay() {
   if (!currentProfile) return;
 
-  setText("profileDisplayName", currentProfile.name);
+  setText(
+    "profileDisplayName",
+    currentProfile.name
+  );
+
   setText(
     "profileDisplayPhone",
     "MIVORA ID: " + currentProfile.mivoraId
   );
+
   setText(
     "profileAvatar",
     currentProfile.name.charAt(0).toUpperCase()
@@ -138,9 +170,13 @@ async function handleLogin(user) {
 
     await createProfile(user);
 
-    el("loginScreen").hidden = true;
-    el("appScreen").hidden = false;
-    el("bottomNav").hidden = false;
+    const loginScreen = el("loginScreen");
+    const appScreen = el("appScreen");
+    const bottomNav = el("bottomNav");
+
+    if (loginScreen) loginScreen.hidden = true;
+    if (appScreen) appScreen.hidden = false;
+    if (bottomNav) bottomNav.hidden = false;
 
     updateProfileDisplay();
     applyTheme();
@@ -150,7 +186,11 @@ async function handleLogin(user) {
 
   } catch (error) {
     console.error(error);
-    setText("loginMessage", "Profile error: " + error.message);
+
+    setText(
+      "loginMessage",
+      "Profile error: " + error.message
+    );
   }
 }
 
@@ -158,21 +198,33 @@ auth.onAuthStateChanged(user => {
   if (user) {
     handleLogin(user);
   } else {
-    currentUser = null;
-    currentProfile = null;
-
-    el("loginScreen").hidden = false;
-    el("appScreen").hidden = true;
-    el("bottomNav").hidden = true;
-
-    if (inboxListener && currentUser) {
-      db.ref("userChats/" + currentUser.uid)
-        .off("value", inboxListener);
+    if (inboxRef && inboxListener) {
+      inboxRef.off("value", inboxListener);
     }
 
     if (activeMessagesRef && messageListener) {
-      activeMessagesRef.off("value", messageListener);
+      activeMessagesRef.off(
+        "value",
+        messageListener
+      );
     }
+
+    currentUser = null;
+    currentProfile = null;
+
+    inboxRef = null;
+    inboxListener = null;
+
+    activeMessagesRef = null;
+    messageListener = null;
+
+    const loginScreen = el("loginScreen");
+    const appScreen = el("appScreen");
+    const bottomNav = el("bottomNav");
+
+    if (loginScreen) loginScreen.hidden = false;
+    if (appScreen) appScreen.hidden = true;
+    if (bottomNav) bottomNav.hidden = true;
   }
 });
 
@@ -196,7 +248,10 @@ function showScreen(id) {
     const screen = el(screenId);
 
     if (screen) {
-      screen.classList.toggle("hidden", screenId !== id);
+      screen.classList.toggle(
+        "hidden",
+        screenId !== id
+      );
     }
   });
 
@@ -208,7 +263,11 @@ function showScreen(id) {
     "settingsScreen"
   ];
 
-  el("bottomNav").hidden = !mainTabs.includes(id);
+  const nav = el("bottomNav");
+
+  if (nav) {
+    nav.hidden = !mainTabs.includes(id);
+  }
 
   if (id === "homeScreen") renderChats();
   if (id === "contactsScreen") renderContacts();
@@ -227,31 +286,45 @@ function prepareAddContact() {
   if (nameInput) nameInput.hidden = true;
   if (phoneInput) phoneInput.hidden = true;
 
-  const heading = el("addContactScreen").querySelector("h2");
+  const screen = el("addContactScreen");
+  if (!screen) return;
+
+  const heading = screen.querySelector("h2");
+
+  if (!heading) return;
 
   let info = el("oldContactInfo");
 
   if (!info) {
     info = document.createElement("p");
     info.id = "oldContactInfo";
+
     info.textContent =
       "Find registered MIVORA users using their MIVORA ID.";
 
-    heading.insertAdjacentElement("afterend", info);
+    heading.insertAdjacentElement(
+      "afterend",
+      info
+    );
   }
 
   let input = el("newContactMivoraId");
 
   if (!input) {
     input = document.createElement("input");
+
     input.id = "newContactMivoraId";
     input.placeholder = "Enter MIVORA ID";
     input.autocomplete = "off";
 
-    info.insertAdjacentElement("afterend", input);
+    info.insertAdjacentElement(
+      "afterend",
+      input
+    );
   }
 
   input.value = "";
+
   showScreen("addContactScreen");
 }
 
@@ -289,7 +362,9 @@ async function searchMivoraUser(id) {
     });
 
     if (!found) {
-      notify("User not found. Check their MIVORA ID.");
+      notify(
+        "User not found. Check their MIVORA ID."
+      );
     }
 
     return found;
@@ -339,14 +414,21 @@ function getChatId(uid1, uid2) {
 /* OPEN REAL CHAT */
 
 async function openChat(contact) {
-  if (!currentUser || !contact || !contact.uid) return;
+  if (!currentUser || !contact || !contact.uid) {
+    return;
+  }
 
   activeContact = contact;
-  activeChatId = getChatId(currentUser.uid, contact.uid);
+
+  activeChatId = getChatId(
+    currentUser.uid,
+    contact.uid
+  );
 
   try {
-    const membersRef =
-      db.ref("chats/" + activeChatId + "/members");
+    const membersRef = db.ref(
+      "chats/" + activeChatId + "/members"
+    );
 
     const snapshot = await membersRef.once("value");
 
@@ -357,6 +439,7 @@ async function openChat(contact) {
       members[contact.uid] = true;
 
       await membersRef.set(members);
+
     } else {
       const members = snapshot.val();
 
@@ -365,7 +448,9 @@ async function openChat(contact) {
         members[currentUser.uid] !== true ||
         members[contact.uid] !== true
       ) {
-        throw new Error("Chat membership could not be verified.");
+        throw new Error(
+          "Chat membership could not be verified."
+        );
       }
     }
 
@@ -382,21 +467,31 @@ async function openChat(contact) {
     };
 
     await db.ref(
-      "userChats/" + currentUser.uid + "/" + activeChatId
+      "userChats/" +
+      currentUser.uid +
+      "/" +
+      activeChatId
     ).set(myIndex);
 
     await db.ref(
-      "userChats/" + contact.uid + "/" + activeChatId
+      "userChats/" +
+      contact.uid +
+      "/" +
+      activeChatId
     ).set(theirIndex);
 
     setText("chatTitle", contact.name);
 
     showScreen("chatScreen");
+
     listenToMessages();
 
   } catch (error) {
     console.error(error);
-    notify("Chat error: " + error.message);
+
+    notify(
+      "Chat error: " + error.message
+    );
   }
 }
 
@@ -405,11 +500,13 @@ async function openChat(contact) {
 function listenToInbox() {
   if (!currentUser) return;
 
-  const inboxRef = db.ref("userChats/" + currentUser.uid);
-
-  if (inboxListener) {
+  if (inboxRef && inboxListener) {
     inboxRef.off("value", inboxListener);
   }
+
+  inboxRef = db.ref(
+    "userChats/" + currentUser.uid
+  );
 
   inboxListener = async snapshot => {
     const jobs = [];
@@ -433,9 +530,10 @@ function listenToInbox() {
               mivoraId: profile.mivoraId
             };
 
-            const index = savedData.contacts.findIndex(
-              item => item.uid === contact.uid
-            );
+            const index =
+              savedData.contacts.findIndex(
+                item => item.uid === contact.uid
+              );
 
             if (index === -1) {
               savedData.contacts.push(contact);
@@ -450,14 +548,19 @@ function listenToInbox() {
     await Promise.all(jobs);
 
     saveData();
+
     renderChats();
     renderContacts();
   };
 
-  inboxRef.on("value", inboxListener, error => {
-    console.error(error);
-    notify("Inbox error: " + error.message);
-  });
+  inboxRef.on(
+    "value",
+    inboxListener,
+    error => {
+      console.error(error);
+      notify("Inbox error: " + error.message);
+    }
+  );
 }
 
 /* REAL-TIME MESSAGES */
@@ -466,7 +569,10 @@ function listenToMessages() {
   if (!activeChatId) return;
 
   if (activeMessagesRef && messageListener) {
-    activeMessagesRef.off("value", messageListener);
+    activeMessagesRef.off(
+      "value",
+      messageListener
+    );
   }
 
   activeMessagesRef = db.ref(
@@ -475,11 +581,15 @@ function listenToMessages() {
 
   messageListener = snapshot => {
     const box = el("messages");
+
+    if (!box) return;
+
     box.innerHTML = "";
 
     if (!snapshot.exists()) {
       box.textContent =
         "No messages yet. Send your first message!";
+
       return;
     }
 
@@ -494,9 +604,11 @@ function listenToMessages() {
       sender.textContent =
         message.senderId === currentUser.uid
           ? "You: "
-          : (message.senderName || activeContact.name) + ": ";
+          : (message.senderName ||
+             activeContact.name) + ": ";
 
       const content = document.createElement("span");
+
       content.textContent = message.text || "";
 
       item.append(sender, content);
@@ -506,21 +618,35 @@ function listenToMessages() {
     box.scrollTop = box.scrollHeight;
   };
 
-  activeMessagesRef.on("value", messageListener, error => {
-    console.error(error);
-    notify("Message loading error: " + error.message);
-  });
+  activeMessagesRef.on(
+    "value",
+    messageListener,
+    error => {
+      console.error(error);
+
+      notify(
+        "Message loading error: " + error.message
+      );
+    }
+  );
 }
 
 /* SEND MESSAGE */
 
 async function sendMessage() {
-  if (!activeChatId || !activeContact || !currentUser) {
+  if (
+    !activeChatId ||
+    !activeContact ||
+    !currentUser
+  ) {
     notify("Open a chat first.");
     return;
   }
 
   const input = el("messageInput");
+
+  if (!input) return;
+
   const value = input.value.trim();
 
   if (!value) return;
@@ -539,22 +665,36 @@ async function sendMessage() {
       senderId: currentUser.uid,
       senderName: currentProfile.name,
       text: value,
-      createdAt: firebase.database.ServerValue.TIMESTAMP
+      createdAt:
+        firebase.database.ServerValue.TIMESTAMP
     });
 
     await db.ref(
-      "userChats/" + currentUser.uid + "/" + activeChatId
-    ).update({ updatedAt: Date.now() });
+      "userChats/" +
+      currentUser.uid +
+      "/" +
+      activeChatId
+    ).update({
+      updatedAt: Date.now()
+    });
 
     await db.ref(
-      "userChats/" + activeContact.uid + "/" + activeChatId
-    ).update({ updatedAt: Date.now() });
+      "userChats/" +
+      activeContact.uid +
+      "/" +
+      activeChatId
+    ).update({
+      updatedAt: Date.now()
+    });
 
     input.value = "";
 
   } catch (error) {
     console.error(error);
-    notify("Message could not be sent: " + error.message);
+
+    notify(
+      "Message could not be sent: " + error.message
+    );
   }
 }
 
@@ -562,6 +702,7 @@ async function sendMessage() {
 
 function renderContacts() {
   const list = el("contactsList");
+
   if (!list) return;
 
   list.innerHTML = "";
@@ -583,9 +724,11 @@ function renderContacts() {
 
     const button = document.createElement("button");
     button.textContent = "Open Chat";
+
     button.onclick = () => openChat(contact);
 
     item.append(name, id, button);
+
     list.appendChild(item);
   });
 }
@@ -594,12 +737,15 @@ function renderContacts() {
 
 function renderChats() {
   const list = el("chatList");
+
   if (!list) return;
 
   list.innerHTML = "";
 
   if (!savedData.contacts.length) {
-    list.textContent = "No chats yet. Add a contact first.";
+    list.textContent =
+      "No chats yet. Add a contact first.";
+
     return;
   }
 
@@ -612,9 +758,11 @@ function renderChats() {
 
     const button = document.createElement("button");
     button.textContent = "Open Chat";
+
     button.onclick = () => openChat(contact);
 
     item.append(name, button);
+
     list.appendChild(item);
   });
 }
@@ -623,6 +771,9 @@ function renderChats() {
 
 function renderStatuses() {
   const list = el("statusList");
+
+  if (!list) return;
+
   list.innerHTML = "";
 
   if (!savedData.statuses.length) {
@@ -633,13 +784,18 @@ function renderStatuses() {
   savedData.statuses.forEach(status => {
     const item = document.createElement("div");
     item.className = "status-item";
+
     item.textContent = status.text;
+
     list.appendChild(item);
   });
 }
 
 function publishStatus() {
   const input = el("statusText");
+
+  if (!input) return;
+
   const value = input.value.trim();
 
   if (!value) return;
@@ -652,7 +808,10 @@ function publishStatus() {
   saveData();
 
   input.value = "";
-  el("statusComposer").hidden = true;
+
+  const composer = el("statusComposer");
+
+  if (composer) composer.hidden = true;
 
   renderStatuses();
 }
@@ -661,6 +820,9 @@ function publishStatus() {
 
 function renderCalls() {
   const list = el("callHistory");
+
+  if (!list) return;
+
   list.innerHTML = "";
 
   if (!savedData.calls.length) {
@@ -670,8 +832,12 @@ function renderCalls() {
 
   savedData.calls.forEach(call => {
     const item = document.createElement("div");
+
     item.className = "call-item";
-    item.textContent = call.type + " - " + call.name;
+
+    item.textContent =
+      call.type + " - " + call.name;
+
     list.appendChild(item);
   });
 }
@@ -702,21 +868,37 @@ function openProfileSettings() {
 
   const content = el("settingsDetailContent");
 
+  if (!content) return;
+
   content.innerHTML = `
     <div class="detail-card">
       <h3>My Profile</h3>
+
       <p>Profile Name</p>
-      <input id="editProfileName" maxlength="40">
+
+      <input
+        id="editProfileName"
+        maxlength="40"
+      >
+
       <p>Your MIVORA ID</p>
+
       <p id="profileIdText"></p>
+
       <button id="saveProfileButton">
         Save Profile
       </button>
     </div>
   `;
 
-  el("editProfileName").value = currentProfile.name;
-  setText("profileIdText", currentProfile.mivoraId);
+  el("editProfileName").value =
+    currentProfile.name;
+
+  setText(
+    "profileIdText",
+    currentProfile.mivoraId
+  );
+
   setText("detailTitle", "My Profile");
 
   showScreen("settingsDetailScreen");
@@ -725,7 +907,11 @@ function openProfileSettings() {
 async function saveProfile() {
   if (!currentUser) return;
 
-  const name = el("editProfileName").value.trim();
+  const input = el("editProfileName");
+
+  if (!input) return;
+
+  const name = input.value.trim();
 
   if (!name || name.length > 40) {
     notify("Enter a valid name.");
@@ -738,16 +924,22 @@ async function saveProfile() {
       mivoraId: currentProfile.mivoraId
     };
 
-    await db.ref("users/" + currentUser.uid).set(profile);
+    await db.ref(
+      "users/" + currentUser.uid
+    ).set(profile);
 
     currentProfile = profile;
+
     updateProfileDisplay();
 
     notify("Profile updated!");
+
     showScreen("settingsScreen");
 
   } catch (error) {
-    notify("Profile error: " + error.message);
+    notify(
+      "Profile error: " + error.message
+    );
   }
 }
 
@@ -755,7 +947,13 @@ async function saveProfile() {
 
 function openSimpleSetting(title, message) {
   setText("detailTitle", title);
-  el("settingsDetailContent").textContent = message;
+
+  const content = el("settingsDetailContent");
+
+  if (content) {
+    content.textContent = message;
+  }
+
   showScreen("settingsDetailScreen");
 }
 
@@ -773,18 +971,30 @@ function applyTheme() {
 }
 
 function changeTheme() {
+  const toggle = el("themeToggle");
+
+  if (!toggle) return;
+
   savedData.theme =
-    el("themeToggle").checked ? "dark" : "light";
+    toggle.checked ? "dark" : "light";
 
   saveData();
+
   applyTheme();
 }
 
 /* BACKUP */
 
 function createBackup() {
-  el("backupText").value =
-    JSON.stringify(savedData, null, 2);
+  const input = el("backupText");
+
+  if (!input) return;
+
+  input.value = JSON.stringify(
+    savedData,
+    null,
+    2
+  );
 
   setText("backupMessage", "Backup created.");
 }
@@ -798,39 +1008,50 @@ function downloadBackup() {
   );
 
   const url = URL.createObjectURL(blob);
+
   const link = document.createElement("a");
 
   link.href = url;
   link.download = "mivora-backup.json";
+
   link.click();
 
   URL.revokeObjectURL(url);
 }
 
 function copyBackup() {
-  const text = el("backupText").value;
+  const input = el("backupText");
 
-  if (!text) {
+  if (!input || !input.value) {
     notify("Create a backup first.");
     return;
   }
 
-  navigator.clipboard.writeText(text)
+  navigator.clipboard.writeText(input.value)
     .then(() => notify("Backup copied."))
     .catch(() => notify("Please copy manually."));
 }
 
 function restoreBackupText() {
   try {
-    const data = JSON.parse(el("restoreText").value);
+    const input = el("restoreText");
 
-    savedData = { ...defaultData, ...data };
+    if (!input) return;
+
+    const data = JSON.parse(input.value);
+
+    savedData = {
+      ...defaultData,
+      ...data
+    };
+
     saveData();
 
     notify("Backup restored.");
+
     showScreen("homeScreen");
 
-  } catch {
+  } catch (error) {
     notify("Invalid backup data.");
   }
 }
@@ -850,9 +1071,10 @@ function restoreBackupFile(file) {
       saveData();
 
       notify("Backup restored.");
+
       showScreen("homeScreen");
 
-    } catch {
+    } catch (error) {
       notify("Invalid backup file.");
     }
   };
@@ -863,80 +1085,141 @@ function restoreBackupFile(file) {
 /* SEARCH FILTER */
 
 function filterList(inputId, itemClass) {
-  const query = el(inputId).value.toLowerCase();
+  const input = el(inputId);
 
-  document.querySelectorAll("." + itemClass).forEach(item => {
+  if (!input) return;
+
+  const query = input.value.toLowerCase();
+
+  document.querySelectorAll(
+    "." + itemClass
+  ).forEach(item => {
     item.style.display =
       item.textContent.toLowerCase().includes(query)
         ? ""
         : "none";
   });
 }
-/* =================================
-   MIVORA VOICE RECORDER
-   Local Recording and Playback
-================================= */
 
-let voiceRecorder = null;
-let voiceChunks = [];
-let voiceStream = null;
-let voiceURL = null;
+/* =========================================
+   MIVORA VOICE RECORDER
+   LOCAL RECORDING AND PLAYBACK
+========================================= */
 
 function createVoiceRecorderUI() {
   const chat = el("chatScreen");
+
   if (!chat || el("voiceRecorderBox")) return;
 
   const box = document.createElement("div");
+
   box.id = "voiceRecorderBox";
 
   box.innerHTML = `
     <hr>
+
     <h3>🎙️ Voice Message</h3>
 
-    <button id="startVoiceButton" type="button">
+    <button
+      id="startVoiceButton"
+      type="button"
+    >
       Start Recording
     </button>
 
-    <button id="stopVoiceButton" type="button" disabled>
+    <button
+      id="stopVoiceButton"
+      type="button"
+      disabled
+    >
       Stop Recording
     </button>
 
-    <p id="voiceStatus">Ready to record</p>
+    <p id="voiceStatus">
+      Ready to record
+    </p>
 
-    <audio id="voicePlayback" controls hidden></audio>
+    <audio
+      id="voicePlayback"
+      controls
+      hidden
+    ></audio>
   `;
 
   chat.appendChild(box);
 
-  connect("startVoiceButton", "click", startVoiceRecording);
-  connect("stopVoiceButton", "click", stopVoiceRecording);
+  connect(
+    "startVoiceButton",
+    "click",
+    startVoiceRecording
+  );
+
+  connect(
+    "stopVoiceButton",
+    "click",
+    stopVoiceRecording
+  );
 }
 
 async function startVoiceRecording() {
   try {
-    if (!navigator.mediaDevices ||
-        !navigator.mediaDevices.getUserMedia) {
-      throw new Error("Microphone is not supported here.");
+    if (
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      throw new Error(
+        "Microphone is not supported. Open the HTTPS app in Chrome."
+      );
     }
 
-    voiceStream = await navigator.mediaDevices.getUserMedia({
-      audio: true
-    });
+    if (typeof MediaRecorder === "undefined") {
+      throw new Error(
+        "Voice recording is not supported by this browser."
+      );
+    }
+
+    voiceStream =
+      await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
 
     voiceChunks = [];
 
-    voiceRecorder = new MediaRecorder(voiceStream);
+    let mimeType = "";
+
+    if (
+      MediaRecorder.isTypeSupported(
+        "audio/webm;codecs=opus"
+      )
+    ) {
+      mimeType = "audio/webm;codecs=opus";
+    } else if (
+      MediaRecorder.isTypeSupported("audio/webm")
+    ) {
+      mimeType = "audio/webm";
+    }
+
+    voiceRecorder = mimeType
+      ? new MediaRecorder(voiceStream, {
+          mimeType
+        })
+      : new MediaRecorder(voiceStream);
 
     voiceRecorder.ondataavailable = event => {
-      if (event.data.size > 0) {
+      if (event.data && event.data.size > 0) {
         voiceChunks.push(event.data);
       }
     };
 
     voiceRecorder.onstop = () => {
-      const audioBlob = new Blob(voiceChunks, {
-        type: voiceRecorder.mimeType || "audio/webm"
-      });
+      const audioBlob = new Blob(
+        voiceChunks,
+        {
+          type:
+            voiceRecorder.mimeType ||
+            "audio/webm"
+        }
+      );
 
       if (voiceURL) {
         URL.revokeObjectURL(voiceURL);
@@ -945,82 +1228,174 @@ async function startVoiceRecording() {
       voiceURL = URL.createObjectURL(audioBlob);
 
       const player = el("voicePlayback");
-      player.src = voiceURL;
-      player.hidden = false;
 
-      setText("voiceStatus", "Recording ready. Press Play to listen.");
+      if (player) {
+        player.src = voiceURL;
+        player.hidden = false;
+      }
 
-      voiceStream.getTracks().forEach(track => track.stop());
+      setText(
+        "voiceStatus",
+        "Recording ready. Press Play to listen."
+      );
+
+      if (voiceStream) {
+        voiceStream.getTracks().forEach(track => {
+          track.stop();
+        });
+      }
+
       voiceStream = null;
     };
 
     voiceRecorder.start();
 
-    el("startVoiceButton").disabled = true;
-    el("stopVoiceButton").disabled = false;
+    const startButton = el("startVoiceButton");
+    const stopButton = el("stopVoiceButton");
+
+    if (startButton) startButton.disabled = true;
+    if (stopButton) stopButton.disabled = false;
 
     setText("voiceStatus", "Recording...");
 
   } catch (error) {
     console.error(error);
-    notify("Microphone error: " + error.message);
+
+    if (voiceStream) {
+      voiceStream.getTracks().forEach(track => {
+        track.stop();
+      });
+
+      voiceStream = null;
+    }
+
+    notify(
+      "Microphone error: " + error.message
+    );
   }
 }
 
 function stopVoiceRecording() {
-  if (voiceRecorder && voiceRecorder.state === "recording") {
+  if (
+    voiceRecorder &&
+    voiceRecorder.state === "recording"
+  ) {
     voiceRecorder.stop();
   }
 
-  el("startVoiceButton").disabled = false;
-  el("stopVoiceButton").disabled = true;
+  const startButton = el("startVoiceButton");
+  const stopButton = el("stopVoiceButton");
+
+  if (startButton) startButton.disabled = false;
+  if (stopButton) stopButton.disabled = true;
 }
-/* BUTTON CONNECTIONS */
+
+/* =========================================
+   BUTTON CONNECTIONS
+========================================= */
 
 function initializeUI() {
-  connect("googleLoginButton", "click", googleLogin);
+  connect(
+    "googleLoginButton",
+    "click",
+    googleLogin
+  );
 
-  connect("phoneLoginButton", "click", () => {
-    el("phoneLoginBox").hidden =
-      !el("phoneLoginBox").hidden;
-  });
+  connect(
+    "phoneLoginButton",
+    "click",
+    () => {
+      const box = el("phoneLoginBox");
 
-  connect("addContactButton", "click", prepareAddContact);
-  connect("saveContactButton", "click", saveNewContact);
+      if (box) {
+        box.hidden = !box.hidden;
+      }
+    }
+  );
 
-  connect("cancelContactButton", "click", () => {
-    showScreen("contactsScreen");
-  });
+  connect(
+    "addContactButton",
+    "click",
+    prepareAddContact
+  );
 
-  connect("sendMessageButton", "click", sendMessage);
-createVoiceRecorderUI();
-  connect("messageInput", "keydown", event => {
-    if (event.key === "Enter") sendMessage();
-  });
+  connect(
+    "saveContactButton",
+    "click",
+    saveNewContact
+  );
 
-  connect("backFromChat", "click", () => {
-    showScreen("homeScreen");
-  });
+  connect(
+    "cancelContactButton",
+    "click",
+    () => showScreen("contactsScreen")
+  );
 
-  connect("addStatusButton", "click", () => {
-    el("statusComposer").hidden = false;
-  });
+  connect(
+    "sendMessageButton",
+    "click",
+    sendMessage
+  );
 
-  connect("publishStatusButton", "click", publishStatus);
+  /* IMPORTANT: VOICE BUTTONS */
 
-  connect("audioCallButton", "click", () => {
-    startDemoCall("Audio");
-  });
+  createVoiceRecorderUI();
 
-  connect("videoCallButton", "click", () => {
-    startDemoCall("Video");
-  });
+  connect(
+    "messageInput",
+    "keydown",
+    event => {
+      if (event.key === "Enter") {
+        sendMessage();
+      }
+    }
+  );
 
-  connect("endCallButton", "click", () => {
-    showScreen("callsScreen");
-  });
+  connect(
+    "backFromChat",
+    "click",
+    () => showScreen("homeScreen")
+  );
 
-  connect("profileSetting", "click", openProfileSettings);
+  connect(
+    "addStatusButton",
+    "click",
+    () => {
+      const composer = el("statusComposer");
+
+      if (composer) composer.hidden = false;
+    }
+  );
+
+  connect(
+    "publishStatusButton",
+    "click",
+    publishStatus
+  );
+
+  connect(
+    "audioCallButton",
+    "click",
+    () => startDemoCall("Audio")
+  );
+
+  connect(
+    "videoCallButton",
+    "click",
+    () => startDemoCall("Video")
+  );
+
+  connect(
+    "endCallButton",
+    "click",
+    () => showScreen("callsScreen")
+  );
+
+  connect(
+    "profileSetting",
+    "click",
+    openProfileSettings
+  );
 
   document.addEventListener("click", event => {
     if (event.target.id === "saveProfileButton") {
@@ -1028,64 +1403,127 @@ createVoiceRecorderUI();
     }
   });
 
-  connect("backFromSettings", "click", () => {
-    showScreen("settingsScreen");
-  });
+  connect(
+    "backFromSettings",
+    "click",
+    () => showScreen("settingsScreen")
+  );
 
-  connect("accountSetting", "click", () => {
-    openSimpleSetting(
-      "Account",
-      "Your account uses Google Login."
-    );
-  });
+  connect(
+    "accountSetting",
+    "click",
+    () => {
+      openSimpleSetting(
+        "Account",
+        "Your account uses Google Login."
+      );
+    }
+  );
 
-  connect("privacySetting", "click", () => {
-    openSimpleSetting(
-      "Privacy",
-      "Your account is connected to Google."
-    );
-  });
+  connect(
+    "privacySetting",
+    "click",
+    () => {
+      openSimpleSetting(
+        "Privacy",
+        "Your account is connected to Google."
+      );
+    }
+  );
 
-  connect("notificationSetting", "click", () => {
-    openSimpleSetting(
-      "Notifications",
-      "Notification settings will be added later."
-    );
-  });
+  connect(
+    "notificationSetting",
+    "click",
+    () => {
+      openSimpleSetting(
+        "Notifications",
+        "Notification settings will be added later."
+      );
+    }
+  );
 
-  connect("aboutSetting", "click", () => {
-    openSimpleSetting(
-      "About MIVORA",
-      "MIVORA messaging app project."
-    );
-  });
+  connect(
+    "aboutSetting",
+    "click",
+    () => {
+      openSimpleSetting(
+        "About MIVORA",
+        "MIVORA messaging app project."
+      );
+    }
+  );
 
-  connect("themeToggle", "change", changeTheme);
+  connect(
+    "themeToggle",
+    "change",
+    changeTheme
+  );
 
-  connect("backupButton", "click", downloadBackup);
-  connect("copyBackupButton", "click", copyBackup);
-  connect("restoreNowButton", "click", restoreBackupText);
+  connect(
+    "backupButton",
+    "click",
+    downloadBackup
+  );
 
-  connect("restoreButton", "click", () => {
-    el("backupFile").click();
-  });
+  connect(
+    "copyBackupButton",
+    "click",
+    copyBackup
+  );
 
-  connect("backupFile", "change", event => {
-    restoreBackupFile(event.target.files[0]);
-  });
+  connect(
+    "restoreNowButton",
+    "click",
+    restoreBackupText
+  );
 
-  connect("contactSearch", "input", () => {
-    filterList("contactSearch", "contact-item");
-  });
+  connect(
+    "restoreButton",
+    "click",
+    () => {
+      const file = el("backupFile");
 
-  connect("chatSearch", "input", () => {
-    filterList("chatSearch", "chat-item");
-  });
+      if (file) file.click();
+    }
+  );
 
-  document.querySelectorAll("#bottomNav button").forEach(button => {
+  connect(
+    "backupFile",
+    "change",
+    event => {
+      restoreBackupFile(
+        event.target.files[0]
+      );
+    }
+  );
+
+  connect(
+    "contactSearch",
+    "input",
+    () => filterList(
+      "contactSearch",
+      "contact-item"
+    )
+  );
+
+  connect(
+    "chatSearch",
+    "input",
+    () => filterList(
+      "chatSearch",
+      "chat-item"
+    )
+  );
+
+  document.querySelectorAll(
+    "#bottomNav button"
+  ).forEach(button => {
     button.addEventListener("click", () => {
-      document.querySelectorAll("#bottomNav button")
-        .forEach(item => item.classList.remove("active"));
+      document.querySelectorAll(
+        "#bottomNav button"
+      ).forEach(item => {
+        item.classList.remove("active");
+      });
 
       button.classList.add("active");
 
@@ -1097,14 +1535,19 @@ createVoiceRecorderUI();
         settings: "settingsScreen"
       };
 
-      showScreen(tabs[button.dataset.tab]);
+      const target = tabs[button.dataset.tab];
+
+      if (target) showScreen(target);
     });
   });
 }
 
 /* START APP */
 
-document.addEventListener("DOMContentLoaded", () => {
-  initializeUI();
-  applyTheme();
-});
+document.addEventListener(
+  "DOMContentLoaded",
+  () => {
+    initializeUI();
+    applyTheme();
+  }
+);
