@@ -1,8 +1,8 @@
 
 /* =========================================
-   MIVORA VERSION 6.2
+   MIVORA VERSION 7.0
    Firebase Login + REAL TIME CHAT
-   Local Voice Recording + Playback
+   REAL VOICE MESSAGES
 ========================================= */
 
 /* FIREBASE CONFIG */
@@ -27,7 +27,7 @@ const db = firebase.database();
 
 /* STORAGE */
 
-const STORAGE_KEY = "mivora_data_v6";
+const STORAGE_KEY = "mivora_data_v7";
 
 const defaultData = {
   contacts: [],
@@ -41,11 +41,15 @@ let savedData;
 try {
   const oldData = JSON.parse(
     localStorage.getItem(STORAGE_KEY) ||
+    localStorage.getItem("mivora_data_v6") ||
     localStorage.getItem("mivora_data_v5") ||
     "{}"
   );
 
-  savedData = { ...defaultData, ...oldData };
+  savedData = {
+    ...defaultData,
+    ...oldData
+  };
 } catch (error) {
   savedData = { ...defaultData };
 }
@@ -69,6 +73,13 @@ let voiceRecorder = null;
 let voiceChunks = [];
 let voiceStream = null;
 let voiceURL = null;
+let voiceBlob = null;
+let voiceStartedAt = 0;
+let voiceDurationSeconds = 0;
+let voiceDurationTimer = null;
+
+const MAX_VOICE_SECONDS = 15;
+const MAX_VOICE_BYTES = 130000;
 
 /* HELPERS */
 
@@ -85,7 +96,10 @@ function saveData() {
 
 function setText(id, value) {
   const item = el(id);
-  if (item) item.textContent = value;
+
+  if (item) {
+    item.textContent = value;
+  }
 }
 
 function notify(message) {
@@ -211,6 +225,8 @@ auth.onAuthStateChanged(user => {
 
     currentUser = null;
     currentProfile = null;
+    activeContact = null;
+    activeChatId = null;
 
     inboxRef = null;
     inboxListener = null;
@@ -290,7 +306,6 @@ function prepareAddContact() {
   if (!screen) return;
 
   const heading = screen.querySelector("h2");
-
   if (!heading) return;
 
   let info = el("oldContactInfo");
@@ -312,7 +327,6 @@ function prepareAddContact() {
 
   if (!input) {
     input = document.createElement("input");
-
     input.id = "newContactMivoraId";
     input.placeholder = "Enter MIVORA ID";
     input.autocomplete = "off";
@@ -362,9 +376,7 @@ async function searchMivoraUser(id) {
     });
 
     if (!found) {
-      notify(
-        "User not found. Check their MIVORA ID."
-      );
+      notify("User not found. Check their MIVORA ID.");
     }
 
     return found;
@@ -380,11 +392,9 @@ async function searchMivoraUser(id) {
 
 async function saveNewContact() {
   const input = el("newContactMivoraId");
-
   if (!input) return;
 
   const user = await searchMivoraUser(input.value);
-
   if (!user) return;
 
   const exists = savedData.contacts.some(
@@ -488,10 +498,7 @@ async function openChat(contact) {
 
   } catch (error) {
     console.error(error);
-
-    notify(
-      "Chat error: " + error.message
-    );
+    notify("Chat error: " + error.message);
   }
 }
 
@@ -521,7 +528,6 @@ function listenToInbox() {
           .once("value")
           .then(profileSnapshot => {
             const profile = profileSnapshot.val();
-
             if (!profile) return;
 
             const contact = {
@@ -548,7 +554,6 @@ function listenToInbox() {
     await Promise.all(jobs);
 
     saveData();
-
     renderChats();
     renderContacts();
   };
@@ -563,7 +568,7 @@ function listenToInbox() {
   );
 }
 
-/* REAL-TIME MESSAGES */
+/* REAL-TIME TEXT + VOICE MESSAGES */
 
 function listenToMessages() {
   if (!activeChatId) return;
@@ -581,7 +586,6 @@ function listenToMessages() {
 
   messageListener = snapshot => {
     const box = el("messages");
-
     if (!box) return;
 
     box.innerHTML = "";
@@ -607,11 +611,36 @@ function listenToMessages() {
           : (message.senderName ||
              activeContact.name) + ": ";
 
-      const content = document.createElement("span");
+      item.appendChild(sender);
 
-      content.textContent = message.text || "";
+      if (
+        message.type === "voice" &&
+        message.audioData
+      ) {
+        const label = document.createElement("p");
+        label.textContent =
+          "🎙️ Voice Message (" +
+          (message.duration || 0) +
+          " sec)";
 
-      item.append(sender, content);
+        const player = document.createElement("audio");
+        player.controls = true;
+        player.preload = "none";
+
+        player.src =
+          "data:" +
+          message.mimeType +
+          ";base64," +
+          message.audioData;
+
+        item.append(label, player);
+
+      } else {
+        const content = document.createElement("span");
+        content.textContent = message.text || "";
+        item.appendChild(content);
+      }
+
       box.appendChild(item);
     });
 
@@ -623,15 +652,12 @@ function listenToMessages() {
     messageListener,
     error => {
       console.error(error);
-
-      notify(
-        "Message loading error: " + error.message
-      );
+      notify("Message loading error: " + error.message);
     }
   );
 }
 
-/* SEND MESSAGE */
+/* SEND TEXT MESSAGE */
 
 async function sendMessage() {
   if (
@@ -644,7 +670,6 @@ async function sendMessage() {
   }
 
   const input = el("messageInput");
-
   if (!input) return;
 
   const value = input.value.trim();
@@ -691,10 +716,7 @@ async function sendMessage() {
 
   } catch (error) {
     console.error(error);
-
-    notify(
-      "Message could not be sent: " + error.message
-    );
+    notify("Message could not be sent: " + error.message);
   }
 }
 
@@ -702,7 +724,6 @@ async function sendMessage() {
 
 function renderContacts() {
   const list = el("contactsList");
-
   if (!list) return;
 
   list.innerHTML = "";
@@ -724,11 +745,9 @@ function renderContacts() {
 
     const button = document.createElement("button");
     button.textContent = "Open Chat";
-
     button.onclick = () => openChat(contact);
 
     item.append(name, id, button);
-
     list.appendChild(item);
   });
 }
@@ -737,7 +756,6 @@ function renderContacts() {
 
 function renderChats() {
   const list = el("chatList");
-
   if (!list) return;
 
   list.innerHTML = "";
@@ -758,11 +776,9 @@ function renderChats() {
 
     const button = document.createElement("button");
     button.textContent = "Open Chat";
-
     button.onclick = () => openChat(contact);
 
     item.append(name, button);
-
     list.appendChild(item);
   });
 }
@@ -771,7 +787,6 @@ function renderChats() {
 
 function renderStatuses() {
   const list = el("statusList");
-
   if (!list) return;
 
   list.innerHTML = "";
@@ -784,20 +799,16 @@ function renderStatuses() {
   savedData.statuses.forEach(status => {
     const item = document.createElement("div");
     item.className = "status-item";
-
     item.textContent = status.text;
-
     list.appendChild(item);
   });
 }
 
 function publishStatus() {
   const input = el("statusText");
-
   if (!input) return;
 
   const value = input.value.trim();
-
   if (!value) return;
 
   savedData.statuses.unshift({
@@ -806,11 +817,9 @@ function publishStatus() {
   });
 
   saveData();
-
   input.value = "";
 
   const composer = el("statusComposer");
-
   if (composer) composer.hidden = true;
 
   renderStatuses();
@@ -820,7 +829,6 @@ function publishStatus() {
 
 function renderCalls() {
   const list = el("callHistory");
-
   if (!list) return;
 
   list.innerHTML = "";
@@ -832,12 +840,8 @@ function renderCalls() {
 
   savedData.calls.forEach(call => {
     const item = document.createElement("div");
-
     item.className = "call-item";
-
-    item.textContent =
-      call.type + " - " + call.name;
-
+    item.textContent = call.type + " - " + call.name;
     list.appendChild(item);
   });
 }
@@ -867,38 +871,22 @@ function openProfileSettings() {
   if (!currentProfile) return;
 
   const content = el("settingsDetailContent");
-
   if (!content) return;
 
   content.innerHTML = `
     <div class="detail-card">
       <h3>My Profile</h3>
-
       <p>Profile Name</p>
-
-      <input
-        id="editProfileName"
-        maxlength="40"
-      >
-
+      <input id="editProfileName" maxlength="40">
       <p>Your MIVORA ID</p>
-
       <p id="profileIdText"></p>
-
-      <button id="saveProfileButton">
-        Save Profile
-      </button>
+      <button id="saveProfileButton">Save Profile</button>
     </div>
   `;
 
-  el("editProfileName").value =
-    currentProfile.name;
+  el("editProfileName").value = currentProfile.name;
 
-  setText(
-    "profileIdText",
-    currentProfile.mivoraId
-  );
-
+  setText("profileIdText", currentProfile.mivoraId);
   setText("detailTitle", "My Profile");
 
   showScreen("settingsDetailScreen");
@@ -908,7 +896,6 @@ async function saveProfile() {
   if (!currentUser) return;
 
   const input = el("editProfileName");
-
   if (!input) return;
 
   const name = input.value.trim();
@@ -929,17 +916,13 @@ async function saveProfile() {
     ).set(profile);
 
     currentProfile = profile;
-
     updateProfileDisplay();
 
     notify("Profile updated!");
-
     showScreen("settingsScreen");
 
   } catch (error) {
-    notify(
-      "Profile error: " + error.message
-    );
+    notify("Profile error: " + error.message);
   }
 }
 
@@ -972,14 +955,12 @@ function applyTheme() {
 
 function changeTheme() {
   const toggle = el("themeToggle");
-
   if (!toggle) return;
 
   savedData.theme =
     toggle.checked ? "dark" : "light";
 
   saveData();
-
   applyTheme();
 }
 
@@ -987,7 +968,6 @@ function changeTheme() {
 
 function createBackup() {
   const input = el("backupText");
-
   if (!input) return;
 
   input.value = JSON.stringify(
@@ -1008,12 +988,10 @@ function downloadBackup() {
   );
 
   const url = URL.createObjectURL(blob);
-
   const link = document.createElement("a");
 
   link.href = url;
   link.download = "mivora-backup.json";
-
   link.click();
 
   URL.revokeObjectURL(url);
@@ -1035,7 +1013,6 @@ function copyBackup() {
 function restoreBackupText() {
   try {
     const input = el("restoreText");
-
     if (!input) return;
 
     const data = JSON.parse(input.value);
@@ -1046,9 +1023,7 @@ function restoreBackupText() {
     };
 
     saveData();
-
     notify("Backup restored.");
-
     showScreen("homeScreen");
 
   } catch (error) {
@@ -1069,9 +1044,7 @@ function restoreBackupFile(file) {
       };
 
       saveData();
-
       notify("Backup restored.");
-
       showScreen("homeScreen");
 
     } catch (error) {
@@ -1086,7 +1059,6 @@ function restoreBackupFile(file) {
 
 function filterList(inputId, itemClass) {
   const input = el(inputId);
-
   if (!input) return;
 
   const query = input.value.toLowerCase();
@@ -1102,8 +1074,7 @@ function filterList(inputId, itemClass) {
 }
 
 /* =========================================
-   MIVORA VOICE RECORDER
-   LOCAL RECORDING AND PLAYBACK
+   VOICE RECORDER UI
 ========================================= */
 
 function createVoiceRecorderUI() {
@@ -1112,38 +1083,27 @@ function createVoiceRecorderUI() {
   if (!chat || el("voiceRecorderBox")) return;
 
   const box = document.createElement("div");
-
   box.id = "voiceRecorderBox";
 
   box.innerHTML = `
     <hr>
-
     <h3>🎙️ Voice Message</h3>
 
-    <button
-      id="startVoiceButton"
-      type="button"
-    >
+    <button id="startVoiceButton" type="button">
       Start Recording
     </button>
 
-    <button
-      id="stopVoiceButton"
-      type="button"
-      disabled
-    >
+    <button id="stopVoiceButton" type="button" disabled>
       Stop Recording
     </button>
 
-    <p id="voiceStatus">
-      Ready to record
-    </p>
+    <button id="sendVoiceButton" type="button" disabled>
+      Send Voice Message
+    </button>
 
-    <audio
-      id="voicePlayback"
-      controls
-      hidden
-    ></audio>
+    <p id="voiceStatus">Ready to record</p>
+
+    <audio id="voicePlayback" controls hidden></audio>
   `;
 
   chat.appendChild(box);
@@ -1159,16 +1119,29 @@ function createVoiceRecorderUI() {
     "click",
     stopVoiceRecording
   );
+
+  connect(
+    "sendVoiceButton",
+    "click",
+    sendVoiceMessage
+  );
 }
+
+/* START VOICE RECORDING */
 
 async function startVoiceRecording() {
   try {
+    if (!currentUser || !activeChatId) {
+      notify("Open a chat first.");
+      return;
+    }
+
     if (
       !navigator.mediaDevices ||
       !navigator.mediaDevices.getUserMedia
     ) {
       throw new Error(
-        "Microphone is not supported. Open the HTTPS app in Chrome."
+        "Open MIVORA using HTTPS in Chrome."
       );
     }
 
@@ -1178,12 +1151,32 @@ async function startVoiceRecording() {
       );
     }
 
+    if (voiceRecorder &&
+        voiceRecorder.state === "recording") {
+      return;
+    }
+
+    voiceBlob = null;
+    voiceChunks = [];
+    voiceDurationSeconds = 0;
+
+    if (voiceURL) {
+      URL.revokeObjectURL(voiceURL);
+      voiceURL = null;
+    }
+
+    const oldPlayer = el("voicePlayback");
+
+    if (oldPlayer) {
+      oldPlayer.pause();
+      oldPlayer.removeAttribute("src");
+      oldPlayer.hidden = true;
+    }
+
     voiceStream =
       await navigator.mediaDevices.getUserMedia({
         audio: true
       });
-
-    voiceChunks = [];
 
     let mimeType = "";
 
@@ -1212,31 +1205,24 @@ async function startVoiceRecording() {
     };
 
     voiceRecorder.onstop = () => {
-      const audioBlob = new Blob(
+      clearInterval(voiceDurationTimer);
+
+      const elapsed = Math.ceil(
+        (Date.now() - voiceStartedAt) / 1000
+      );
+
+      voiceDurationSeconds = Math.min(
+        MAX_VOICE_SECONDS,
+        Math.max(1, elapsed)
+      );
+
+      const blob = new Blob(
         voiceChunks,
         {
           type:
             voiceRecorder.mimeType ||
             "audio/webm"
         }
-      );
-
-      if (voiceURL) {
-        URL.revokeObjectURL(voiceURL);
-      }
-
-      voiceURL = URL.createObjectURL(audioBlob);
-
-      const player = el("voicePlayback");
-
-      if (player) {
-        player.src = voiceURL;
-        player.hidden = false;
-      }
-
-      setText(
-        "voiceStatus",
-        "Recording ready. Press Play to listen."
       );
 
       if (voiceStream) {
@@ -1246,20 +1232,86 @@ async function startVoiceRecording() {
       }
 
       voiceStream = null;
+
+      const startButton = el("startVoiceButton");
+      const stopButton = el("stopVoiceButton");
+      const sendButton = el("sendVoiceButton");
+
+      if (startButton) startButton.disabled = false;
+      if (stopButton) stopButton.disabled = true;
+
+      if (blob.size > MAX_VOICE_BYTES) {
+        voiceBlob = null;
+
+        if (sendButton) sendButton.disabled = true;
+
+        setText(
+          "voiceStatus",
+          "Recording too large. Please record a shorter message."
+        );
+
+        voiceChunks = [];
+        return;
+      }
+
+      voiceBlob = blob;
+
+      if (voiceURL) {
+        URL.revokeObjectURL(voiceURL);
+      }
+
+      voiceURL = URL.createObjectURL(blob);
+
+      const player = el("voicePlayback");
+
+      if (player) {
+        player.src = voiceURL;
+        player.hidden = false;
+      }
+
+      if (sendButton) sendButton.disabled = false;
+
+      setText(
+        "voiceStatus",
+        "Ready! " +
+        voiceDurationSeconds +
+        " seconds. Listen or send."
+      );
     };
+
+    voiceStartedAt = Date.now();
 
     voiceRecorder.start();
 
     const startButton = el("startVoiceButton");
     const stopButton = el("stopVoiceButton");
+    const sendButton = el("sendVoiceButton");
 
     if (startButton) startButton.disabled = true;
     if (stopButton) stopButton.disabled = false;
+    if (sendButton) sendButton.disabled = true;
 
-    setText("voiceStatus", "Recording...");
+    setText("voiceStatus", "Recording... 0 seconds");
+
+    voiceDurationTimer = setInterval(() => {
+      const seconds = Math.floor(
+        (Date.now() - voiceStartedAt) / 1000
+      );
+
+      setText(
+        "voiceStatus",
+        "Recording... " + seconds + " seconds"
+      );
+
+      if (seconds >= MAX_VOICE_SECONDS) {
+        stopVoiceRecording();
+      }
+    }, 500);
 
   } catch (error) {
     console.error(error);
+
+    clearInterval(voiceDurationTimer);
 
     if (voiceStream) {
       voiceStream.getTracks().forEach(track => {
@@ -1269,13 +1321,15 @@ async function startVoiceRecording() {
       voiceStream = null;
     }
 
-    notify(
-      "Microphone error: " + error.message
-    );
+    notify("Microphone error: " + error.message);
   }
 }
 
+/* STOP VOICE RECORDING */
+
 function stopVoiceRecording() {
+  clearInterval(voiceDurationTimer);
+
   if (
     voiceRecorder &&
     voiceRecorder.state === "recording"
@@ -1283,11 +1337,146 @@ function stopVoiceRecording() {
     voiceRecorder.stop();
   }
 
-  const startButton = el("startVoiceButton");
   const stopButton = el("stopVoiceButton");
 
-  if (startButton) startButton.disabled = false;
-  if (stopButton) stopButton.disabled = true;
+  if (stopButton) {
+    stopButton.disabled = true;
+  }
+}
+
+/* SEND VOICE MESSAGE */
+
+async function sendVoiceMessage() {
+  if (
+    !currentUser ||
+    !activeChatId ||
+    !activeContact
+  ) {
+    notify("Open a chat first.");
+    return;
+  }
+
+  if (!voiceBlob) {
+    notify("Please record a voice message first.");
+    return;
+  }
+
+  if (voiceBlob.size > MAX_VOICE_BYTES) {
+    notify("Voice message is too large.");
+    return;
+  }
+
+  const sendButton = el("sendVoiceButton");
+
+  if (sendButton) {
+    sendButton.disabled = true;
+  }
+
+  setText("voiceStatus", "Sending voice message...");
+
+  try {
+    const audioData = await new Promise(
+      (resolve, reject) => {
+        const reader = new FileReader();
+
+        reader.onload = () => {
+          const result = String(reader.result);
+          const base64 = result.split(",")[1];
+
+          if (!base64) {
+            reject(new Error("Audio conversion failed."));
+            return;
+          }
+
+          resolve(base64);
+        };
+
+        reader.onerror = () => {
+          reject(new Error("Could not read audio."));
+        };
+
+        reader.readAsDataURL(voiceBlob);
+      }
+    );
+
+    if (audioData.length > 180000) {
+      throw new Error(
+        "Audio is too large for the current database rule."
+      );
+    }
+
+    const messageRef = db.ref(
+      "chats/" + activeChatId + "/messages"
+    ).push();
+
+    await messageRef.set({
+      senderId: currentUser.uid,
+      senderName: currentProfile.name,
+      type: "voice",
+      audioData: audioData,
+      mimeType: voiceBlob.type || "audio/webm",
+      duration: voiceDurationSeconds,
+      createdAt:
+        firebase.database.ServerValue.TIMESTAMP
+    });
+
+    await db.ref(
+      "userChats/" +
+      currentUser.uid +
+      "/" +
+      activeChatId
+    ).update({
+      updatedAt: Date.now()
+    });
+
+    await db.ref(
+      "userChats/" +
+      activeContact.uid +
+      "/" +
+      activeChatId
+    ).update({
+      updatedAt: Date.now()
+    });
+
+    voiceBlob = null;
+    voiceChunks = [];
+
+    if (voiceURL) {
+      URL.revokeObjectURL(voiceURL);
+      voiceURL = null;
+    }
+
+    const player = el("voicePlayback");
+
+    if (player) {
+      player.pause();
+      player.removeAttribute("src");
+      player.hidden = true;
+    }
+
+    setText(
+      "voiceStatus",
+      "Voice Message sent successfully!"
+    );
+
+    notify("Voice Message sent!");
+
+  } catch (error) {
+    console.error(error);
+
+    notify(
+      "Voice Message failed: " + error.message
+    );
+
+    if (sendButton && voiceBlob) {
+      sendButton.disabled = false;
+    }
+
+    setText(
+      "voiceStatus",
+      "Sending failed. You can try again."
+    );
+  }
 }
 
 /* =========================================
@@ -1336,8 +1525,6 @@ function initializeUI() {
     "click",
     sendMessage
   );
-
-  /* IMPORTANT: VOICE BUTTONS */
 
   createVoiceRecorderUI();
 
@@ -1537,7 +1724,9 @@ function initializeUI() {
 
       const target = tabs[button.dataset.tab];
 
-      if (target) showScreen(target);
+      if (target) {
+        showScreen(target);
+      }
     });
   });
 }
