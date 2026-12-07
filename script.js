@@ -1036,8 +1036,8 @@ function restoreBackupFile(file) {
 
   const reader = new FileReader();
 
-  reader.onload = () => {
-    try {
+  reader.onload =() => {
+     try {
       savedData = {
         ...defaultData,
         ...JSON.parse(reader.result)
@@ -1740,3 +1740,4 @@ document.addEventListener(
     applyTheme();
   }
 );
+     
